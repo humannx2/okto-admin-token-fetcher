@@ -147,38 +147,69 @@ def lookup_single_token(token_address: str, cookies: dict):
         p = record.get("params", {})
         token_id = p.get("id")
 
-        # Source of truth for the badge: the "STATE: <value>" value exposed by
-        # the per-record audit-log endpoint. Falls back to the list payload's
-        # own `isActive` / `status` only when the logs endpoint is unreachable.
+        # The upstream uses snake_case keys (e.g. `network_id`, `network_name`,
+        # `is_active`, `state`). Earlier code read camelCase which always
+        # returned None, masking real fields like Network. Read both shapes
+        # so we stay forwards-compatible.
+        def first(*keys):
+            for k in keys:
+                v = p.get(k)
+                if v not in (None, ""):
+                    return v
+            return None
+
+        # The list endpoint also returns a `populated.network_id.params.name`
+        # block with the full network object. Use it as a richer fallback when
+        # the flat `network_name` isn't present.
+        populated_network = (
+            (record.get("populated") or {}).get("network_id") or {}
+        ).get("params") or {}
+
+        network_id   = first("network_id", "networkId")
+        network_name = first("network_name", "networkName") or populated_network.get("name")
+        chain_id     = first("chain_id", "chainId") or populated_network.get("chain_id")
+
+        # Source of truth for the badge: the value exposed by the per-record
+        # audit-log endpoint. Falls back to the list payload's own
+        # `state` / `is_active` / `status` only when the logs endpoint is
+        # unreachable.
         log_state = fetch_token_state(token_id, cookies)
 
-        raw_status = p.get("status")
-        raw_is_active = p.get("isActive")
+        raw_state    = first("state", "status")
+        raw_is_active = p.get("is_active")
+        if not isinstance(raw_is_active, bool):
+            raw_is_active = p.get("isActive")
 
         if log_state:
             state_label = log_state
             is_active = log_state.strip().upper() == "ACTIVE"
+            state_source = "log"
+        elif isinstance(raw_state, str) and raw_state.strip():
+            state_label = raw_state.strip()
+            is_active = state_label.upper() == "ACTIVE"
+            state_source = "list"
         elif isinstance(raw_is_active, bool):
             is_active = raw_is_active
             state_label = "ACTIVE" if is_active else "INACTIVE"
-        elif isinstance(raw_status, str) and raw_status.strip():
-            state_label = raw_status.strip()
-            is_active = state_label.upper() == "ACTIVE"
+            state_source = "list"
         else:
-            is_active = bool(raw_is_active)
-            state_label = "ACTIVE" if is_active else "INACTIVE"
+            is_active = False
+            state_label = "UNKNOWN"
+            state_source = "none"
 
         results.append({
             "token_id": token_id,
-            "name": p.get("name"),
-            "symbol": p.get("symbol"),
-            "address": p.get("address"),
-            "network_id": p.get("networkId"),
+            "name": first("name"),
+            "symbol": first("symbol"),
+            "address": first("address"),
+            "network_id": network_id,
+            "network_name": network_name,
+            "chain_id": chain_id,
             "is_active": is_active,
             "state": state_label,
-            "state_source": "log" if log_state else "list",
-            "decimals": p.get("decimals"),
-            "coingecko_id": p.get("coingeckoId"),
+            "state_source": state_source,
+            "decimals": first("decimals"),
+            "coingecko_id": first("coingecko_id", "coingeckoId"),
         })
 
     return results, None, 200
