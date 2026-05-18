@@ -836,32 +836,69 @@
 
   .img-result-row {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 10px;
     font-family: var(--mono);
     font-size: 12px;
   }
-  .img-result-row + .img-result-row { margin-top: 8px; }
-  .img-result-row .res-label {
+  .img-result-row + .img-result-row { margin-top: 10px; }
+  .img-result-row .res-theme {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .img-result-row .res-theme .theme-pill {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 2px 9px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .img-result-row.is-error .res-theme .theme-pill {
+    background: var(--red-dim);
+    border-color: rgba(255,79,106,0.3);
+    color: var(--red);
+  }
+  .img-result-row .res-caption {
     font-size: 10px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--text-dim);
-    width: 50px;
-    flex-shrink: 0;
+  }
+  .img-result-row .res-link-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .img-result-row .res-url {
     flex: 1;
     color: var(--accent);
     word-break: break-all;
+    line-height: 1.4;
   }
   .img-result-row .res-url a { color: inherit; text-decoration: none; }
   .img-result-row .res-url a:hover { text-decoration: underline; }
   .img-result-row.is-error .res-url { color: var(--red); }
+  .img-result-row .res-open {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+  .img-result-row .res-open:hover { color: var(--text); border-color: var(--border-bright); }
 
   /* Scrollbar */
   ::-webkit-scrollbar { width: 5px; }
@@ -1933,27 +1970,60 @@
       const r = data[theme] || {};
       const row = document.createElement("div");
       row.className = "img-result-row" + (r.ok ? "" : " is-error");
-      const label = theme.toUpperCase();
+      const themeLabel = theme === "light" ? "Light mode" : "Dark mode";
+
       if (r.ok && r.url) {
         row.innerHTML = `
-          <span class="res-label">${label}</span>
-          <span class="res-url"><a href="${escapeAttr(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a></span>
-          <button class="copy-btn" onclick="copyText('${escapeAttr(r.url)}', this)" title="Copy URL">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-              <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
-            </svg>
-          </button>
-          <a href="${escapeAttr(r.url)}" target="_blank" rel="noopener"
-             style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-decoration:none;padding:4px 8px;border:1px solid var(--border);border-radius:6px;">Open</a>
+          <div class="res-theme"><span class="theme-pill">${themeLabel}</span></div>
+          <div class="res-caption">Final Link</div>
+          <div class="res-link-line">
+            <span class="res-url"><a href="${escapeAttr(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a></span>
+            <button class="copy-btn" onclick="copyText('${escapeAttr(r.url)}', this)" title="Copy URL">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
+              </svg>
+            </button>
+            <a class="res-open" href="${escapeAttr(r.url)}" target="_blank" rel="noopener">Open</a>
+          </div>
         `;
       } else {
         row.innerHTML = `
-          <span class="res-label">${label}</span>
-          <span class="res-url">${escapeHtml(r.error || "Upload failed.")}</span>
+          <div class="res-theme"><span class="theme-pill">${themeLabel}</span></div>
+          <div class="res-caption">Upload error</div>
+          <div class="res-link-line">
+            <span class="res-url">${escapeHtml(r.error || "Upload failed.")}</span>
+          </div>
         `;
       }
       area.appendChild(row);
     });
+
+    // SDUI templated link: a single URL where the theme folder is left as
+    // the `@{theme}` placeholder so the SDUI runtime can substitute it at
+    // render time. Only shown when both uploads succeeded (otherwise the
+    // SDUI runtime would be pointing at a non-existent asset on one side).
+    const bothOk = !!(data.light?.ok && data.dark?.ok);
+    if (bothOk) {
+      const sduiUrl = `https://images.okto.tech/app_images/@{theme}/${data.base_name}.png`;
+      const sduiRow = document.createElement("div");
+      sduiRow.className = "img-result-row";
+      sduiRow.innerHTML = `
+        <div class="res-theme">
+          <span class="theme-pill">SDUI</span>
+          <span style="color:var(--text-dim);font-size:10px;">templated URL (theme substituted at runtime)</span>
+        </div>
+        <div class="res-caption">SDUI Link</div>
+        <div class="res-link-line">
+          <span class="res-url">${escapeHtml(sduiUrl)}</span>
+          <button class="copy-btn" onclick="copyText('${escapeAttr(sduiUrl)}', this)" title="Copy SDUI URL">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
+            </svg>
+          </button>
+        </div>
+      `;
+      area.appendChild(sduiRow);
+    }
   }
 
   // Initial wiring: render both drop zones, set defaults.
