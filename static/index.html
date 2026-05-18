@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Okto Admin Tool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #18181f;
+    --border: #2a2a35;
+    --border-bright: #3d3d50;
+    --accent: #6c63ff;
+    --accent-dim: rgba(108,99,255,0.15);
+    --accent-glow: rgba(108,99,255,0.4);
+    --green: #00e5a0;
+    --green-dim: rgba(0,229,160,0.12);
+    --red: #ff4f6a;
+    --red-dim: rgba(255,79,106,0.12);
+    --yellow: #ffd166;
+    --text: #e8e8f0;
+    --text-muted: #7a7a95;
+    --text-dim: #4a4a60;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 18px 32px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--surface);
+  }
+
+  .logo-mark {
+    width: 32px; height: 32px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+
+  header span {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-left: auto;
+  }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    height: calc(100vh - 61px);
+  }
+
+  /* ── Sidebar ── */
+  aside {
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    gap: 20px;
+    overflow-y: auto;
+  }
+
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  /* Cookie input */
+  .cookie-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  textarea {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 10px 12px;
+    resize: none;
+    height: 80px;
+    line-height: 1.5;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  textarea:focus { outline: none; border-color: var(--accent); }
+  textarea::placeholder { color: var(--text-dim); }
+
+  .cookie-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-family: var(--mono);
+  }
+
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    flex-shrink: 0;
+  }
+  .dot.active { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .dot.error { background: var(--red); }
+
+  /* Divider */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Nav */
+  nav { display: flex; flex-direction: column; gap: 4px; }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text-muted);
+    transition: all 0.15s;
+    border: 1px solid transparent;
+    user-select: none;
+  }
+
+  .nav-item:hover { background: var(--surface2); color: var(--text); }
+
+  .nav-item.active {
+    background: var(--accent-dim);
+    border-color: rgba(108,99,255,0.3);
+    color: #a8a3ff;
+    font-weight: 500;
+  }
+
+  .nav-icon {
+    width: 16px; height: 16px;
+    opacity: 0.7;
+    flex-shrink: 0;
+  }
+
+  .nav-badge {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    background: var(--accent-dim);
+    color: var(--accent);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+
+  /* ── Main ── */
+  main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel {
+    display: none;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+  }
+  .panel.active { display: flex; }
+
+  .panel-header {
+    padding: 20px 28px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .panel-header h2 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .panel-header p {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 3px;
+  }
+
+  .panel-body {
+    padding: 24px 28px;
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Input row */
+  .input-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+  }
+
+  .field label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  input[type="text"] {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 10px 14px;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  input[type="text"]:focus { outline: none; border-color: var(--accent); }
+  input[type="text"]::placeholder { color: var(--text-dim); }
+
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+
+  button:hover { background: #7d75ff; box-shadow: 0 0 16px var(--accent-glow); }
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  button.secondary {
+    background: var(--surface2);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
+  button.secondary:hover { border-color: var(--border-bright); color: var(--text); box-shadow: none; }
+
+  /* Spinner */
+  .spinner {
+    width: 13px; height: 13px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Results */
+  .results-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 12px;
+    min-height: 200px;
+  }
+
+  .empty-state svg { opacity: 0.3; }
+
+  .results-meta {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .count-badge {
+    background: var(--green-dim);
+    color: var(--green);
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+  }
+
+  /* Token card */
+  .token-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    animation: fadeUp 0.2s ease;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .token-card-header {
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+  }
+
+  .token-avatar {
+    width: 34px; height: 34px;
+    border-radius: 8px;
+    background: var(--accent-dim);
+    border: 1px solid rgba(108,99,255,0.3);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .token-name { font-size: 14px; font-weight: 600; }
+  .token-symbol {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+
+  .active-badge {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-weight: 500;
+  }
+
+  .active-badge.on {
+    background: var(--green-dim);
+    color: var(--green);
+    border: 1px solid rgba(0,229,160,0.25);
+  }
+
+  .active-badge.off {
+    background: var(--red-dim);
+    color: var(--red);
+    border: 1px solid rgba(255,79,106,0.25);
+  }
+
+  .token-fields {
+    padding: 14px 18px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 20px;
+  }
+
+  .field-entry { display: flex; flex-direction: column; gap: 3px; }
+
+  .field-key {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .field-val {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    word-break: break-all;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .field-val.id-val {
+    color: var(--yellow);
+    font-weight: 500;
+  }
+
+  .copy-btn {
+    background: none;
+    border: none;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    color: var(--text-dim);
+    transition: color 0.15s;
+    flex-shrink: 0;
+    display: inline-flex;
+    box-shadow: none;
+  }
+  .copy-btn:hover { color: var(--text); background: var(--surface2); box-shadow: none; }
+  .copy-btn:active { transform: scale(0.9); }
+
+  /* Error banner */
+  .error-banner {
+    background: var(--red-dim);
+    border: 1px solid rgba(255,79,106,0.3);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--red);
+    display: none;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* History */
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    border: 1px solid transparent;
+  }
+
+  .history-item:hover {
+    background: var(--surface2);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .history-addr {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .history-time {
+    color: var(--text-dim);
+    font-size: 10px;
+    flex-shrink: 0;
+  }
+
+  /* Coming soon */
+  .coming-soon {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  .cs-tag {
+    font-size: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 3px 10px;
+    color: var(--text-dim);
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--border-bright); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">O</div>
+  <h1>Okto Admin Tool</h1>
+  <span>localhost:5050</span>
+</header>
+
+<div class="layout">
+
+  <!-- Sidebar -->
+  <aside>
+    <div class="cookie-group">
+      <div class="section-label">Session Cookie</div>
+      <textarea id="cookieInput" placeholder="Paste okto-admin cookie value here…"></textarea>
+      <div class="cookie-status">
+        <div class="dot" id="cookieDot"></div>
+        <span id="cookieStatusText" style="color:var(--text-dim);font-size:11px;">No cookie set</span>
+      </div>
+    </div>
+
+    <hr class="divider"/>
+
+    <div>
+      <div class="section-label">Tools</div>
+      <nav>
+        <div class="nav-item active" onclick="switchPanel('token-lookup')">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/>
+          </svg>
+          Token Lookup
+          <span class="nav-badge">v1</span>
+        </div>
+        <div class="nav-item" onclick="switchPanel('bulk')">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="12" height="2" rx="1"/><rect x="2" y="7" width="12" height="2" rx="1"/><rect x="2" y="11" width="8" height="2" rx="1"/>
+          </svg>
+          Bulk Operations
+        </div>
+        <div class="nav-item" onclick="switchPanel('export')">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M8 2v8m-3-3l3 3 3-3"/><path d="M3 12h10"/>
+          </svg>
+          Export
+        </div>
+      </nav>
+    </div>
+
+    <hr class="divider"/>
+
+    <div>
+      <div class="section-label">Recent Lookups</div>
+      <div class="history-list" id="historyList">
+        <div style="font-family:var(--mono);font-size:11px;color:var(--text-dim);padding:6px 12px;">No history yet</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main>
+
+    <!-- Token Lookup Panel -->
+    <div class="panel active" id="panel-token-lookup">
+      <div class="panel-header">
+        <div>
+          <h2>Token Lookup</h2>
+          <p>Resolve a token address to its internal ID and metadata</p>
+        </div>
+      </div>
+      <div class="panel-body">
+
+        <div class="input-row">
+          <div class="field">
+            <label>Token Address</label>
+            <input type="text" id="addressInput" placeholder="0x59c0d5c34C301aC0600147924D6C9be22a2F0B07" />
+          </div>
+          <button id="lookupBtn" onclick="doLookup()">
+            <div class="spinner" id="spinner"></div>
+            <span id="btnText">Lookup</span>
+          </button>
+        </div>
+
+        <div class="error-banner" id="errorBanner">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3m0 2.5v.5"/></svg>
+          <span id="errorText"></span>
+        </div>
+
+        <div class="results-area" id="resultsArea">
+          <div class="empty-state" id="emptyState">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+            </svg>
+            Enter a token address above to look it up
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Bulk Panel -->
+    <div class="panel" id="panel-bulk">
+      <div class="panel-header">
+        <div><h2>Bulk Operations</h2><p>Run operations across multiple tokens</p></div>
+      </div>
+      <div class="panel-body">
+        <div class="coming-soon">
+          <span class="cs-tag">Coming soon</span>
+          Bulk operations will be added here
+        </div>
+      </div>
+    </div>
+
+    <!-- Export Panel -->
+    <div class="panel" id="panel-export">
+      <div class="panel-header">
+        <div><h2>Export</h2><p>Export token data as CSV or JSON</p></div>
+      </div>
+      <div class="panel-body">
+        <div class="coming-soon">
+          <span class="cs-tag">Coming soon</span>
+          Export functionality will be added here
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  const BACKEND = "http://localhost:5050";
+  let searchHistory = [];
+
+  // Cookie
+  const cookieInput = document.getElementById("cookieInput");
+  const cookieDot = document.getElementById("cookieDot");
+  const cookieStatusText = document.getElementById("cookieStatusText");
+
+  cookieInput.addEventListener("input", () => {
+    const val = cookieInput.value.trim();
+    if (val.length > 20) {
+      cookieDot.classList.add("active");
+      cookieDot.classList.remove("error");
+      cookieStatusText.style.color = "var(--green)";
+      cookieStatusText.textContent = "Cookie set";
+    } else if (val.length > 0) {
+      cookieDot.classList.remove("active");
+      cookieDot.classList.add("error");
+      cookieStatusText.style.color = "var(--red)";
+      cookieStatusText.textContent = "Cookie looks too short";
+    } else {
+      cookieDot.classList.remove("active", "error");
+      cookieStatusText.style.color = "var(--text-dim)";
+      cookieStatusText.textContent = "No cookie set";
+    }
+  });
+
+  // Nav
+  function switchPanel(name) {
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
+    document.getElementById("panel-" + name).classList.add("active");
+    event.currentTarget.classList.add("active");
+  }
+
+  // Lookup
+  async function doLookup() {
+    const address = document.getElementById("addressInput").value.trim();
+    const cookie = cookieInput.value.trim();
+    const btn = document.getElementById("lookupBtn");
+    const spinner = document.getElementById("spinner");
+    const btnText = document.getElementById("btnText");
+    const errorBanner = document.getElementById("errorBanner");
+    const resultsArea = document.getElementById("resultsArea");
+
+    if (!cookie) { showError("Paste your session cookie in the sidebar first."); return; }
+    if (!address) { showError("Enter a token address."); return; }
+
+    // Loading state
+    btn.disabled = true;
+    spinner.style.display = "block";
+    btnText.textContent = "Looking up…";
+    errorBanner.style.display = "none";
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/lookup-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, session_cookie: cookie }),
+      });
+
+      const data = await resp.json();
+
+      if (!resp.ok) {
+        showError(data.error || "Unknown error");
+        return;
+      }
+
+      renderResults(data.results);
+      addHistory(address, data.results.length);
+
+    } catch(e) {
+      showError("Could not reach backend. Is app.py running?");
+    } finally {
+      btn.disabled = false;
+      spinner.style.display = "none";
+      btnText.textContent = "Lookup";
+    }
+  }
+
+  function showError(msg) {
+    const b = document.getElementById("errorBanner");
+    document.getElementById("errorText").textContent = msg;
+    b.style.display = "flex";
+  }
+
+  function renderResults(results) {
+    const area = document.getElementById("resultsArea");
+    area.innerHTML = "";
+
+    if (!results || results.length === 0) {
+      area.innerHTML = `<div class="empty-state">No tokens found for that address.</div>`;
+      return;
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "results-meta";
+    meta.innerHTML = `<span class="count-badge">${results.length} result${results.length > 1 ? "s" : ""}</span> found`;
+    area.appendChild(meta);
+
+    results.forEach(token => {
+      const card = document.createElement("div");
+      card.className = "token-card";
+      const sym = (token.symbol || "?").slice(0, 4).toUpperCase();
+      const isActive = token.is_active;
+
+      card.innerHTML = `
+        <div class="token-card-header">
+          <div class="token-avatar">${sym}</div>
+          <div>
+            <div class="token-name">${token.name || "Unknown"}</div>
+            <div class="token-symbol">${token.symbol || "—"}</div>
+          </div>
+          <span class="active-badge ${isActive ? 'on' : 'off'}">${isActive ? 'ACTIVE' : 'INACTIVE'}</span>
+        </div>
+        <div class="token-fields">
+          <div class="field-entry" style="grid-column:1/-1">
+            <div class="field-key">Token ID</div>
+            <div class="field-val id-val">
+              ${token.token_id || "—"}
+              <button class="copy-btn" onclick="copyText('${token.token_id}', this)" title="Copy">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="field-entry" style="grid-column:1/-1">
+            <div class="field-key">Address</div>
+            <div class="field-val">
+              <span style="word-break:break-all">${token.address || "—"}</span>
+              <button class="copy-btn" onclick="copyText('${token.address}', this)" title="Copy">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="field-entry">
+            <div class="field-key">Network ID</div>
+            <div class="field-val">${token.network_id || "—"}</div>
+          </div>
+          <div class="field-entry">
+            <div class="field-key">Decimals</div>
+            <div class="field-val">${token.decimals ?? "—"}</div>
+          </div>
+          ${token.coingecko_id ? `
+          <div class="field-entry">
+            <div class="field-key">CoinGecko ID</div>
+            <div class="field-val">${token.coingecko_id}</div>
+          </div>` : ""}
+        </div>
+      `;
+
+      area.appendChild(card);
+    });
+  }
+
+  function copyText(text, btn) {
+    navigator.clipboard.writeText(text).then(() => {
+      btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--green)" stroke-width="2"><path d="M3 8l3.5 3.5L13 4.5"/></svg>`;
+      setTimeout(() => {
+        btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/></svg>`;
+      }, 1500);
+    });
+  }
+
+  function addHistory(address, count) {
+    const now = new Date();
+    const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const short = address.slice(0, 8) + "…" + address.slice(-6);
+    searchHistory.unshift({ address, short, time, count });
+    if (searchHistory.length > 10) searchHistory.pop();
+    renderHistory();
+  }
+
+  function renderHistory() {
+    const list = document.getElementById("historyList");
+    list.innerHTML = searchHistory.map(h => `
+      <div class="history-item" onclick="reLookup('${h.address}')">
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="flex-shrink:0;opacity:0.5">
+          <circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/>
+        </svg>
+        <span class="history-addr">${h.short}</span>
+        <span class="history-time">${h.time}</span>
+      </div>
+    `).join("");
+  }
+
+  function reLookup(address) {
+    document.getElementById("addressInput").value = address;
+    switchPanel('token-lookup');
+    doLookup();
+  }
+
+  // Enter key
+  document.getElementById("addressInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") doLookup();
+  });
+</script>
+</body>
+</html>
