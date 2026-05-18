@@ -3,7 +3,9 @@
 A lightweight Flask + vanilla-JS web tool that wraps the Okto admin console's
 internal HTTP API and turns raw contract addresses into resolved token records
 (token ID, name, symbol, network, on-chain state, etc.). It supports both
-single-address lookups and a fan-out bulk mode with CSV / JSON export.
+single-address lookups and a fan-out bulk mode with CSV / JSON export, plus a
+paired light/dark image-upload flow that pushes assets to the Okto admin's
+image bucket and returns the hosted URLs.
 
 The Okto admin UI itself is an [AdminJS](https://adminjs.co/) app sitting at
 `https://okto-admin.okto.tech`. There is no public, documented JSON API; this
@@ -25,6 +27,7 @@ made on that user's behalf.
 - [Data model](#data-model)
 - [Token state resolution](#token-state-resolution)
 - [Bulk lookup design](#bulk-lookup-design)
+- [Image upload design](#image-upload-design)
 - [HTTP API reference](#http-api-reference)
 - [Frontend module map](#frontend-module-map)
 - [Configuration](#configuration)
@@ -47,8 +50,8 @@ python3 app.py
 ```
 
 The Flask dev server boots on `http://127.0.0.1:5050`. Open it in a browser,
-paste your `okto-admin` cookie into the sidebar, and use **Token Lookup** or
-**Bulk Operations**.
+paste your `okto-admin` cookie into the sidebar, and use **Token Lookup**,
+**Bulk Operations**, or **Image Upload**.
 
 To fetch the cookie:
 1. Open `https://okto-admin.okto.tech` and log in normally.
@@ -98,10 +101,13 @@ reasons:
 Out-of-scope by design:
 
 - No persistence. There is no DB; recent lookups live in `searchHistory` in
-  the browser only.
+  the browser only (with the 10-entry list mirrored to `localStorage` so it
+  survives refreshes).
 - No background jobs. Every request is synchronous and bounded by request
   timeouts.
-- No write actions on tokens. This is strictly read-side tooling.
+- No write actions on token records. The only write action exposed is the
+  Image Upload flow, which pushes assets to the admin's image bucket — it
+  does not mutate any token or network record itself.
 
 ---
 
@@ -114,28 +120,38 @@ flowchart LR
     flask["Flask BFF<br/>app.py"]
     listApi["Okto admin:<br/>actions/list"]
     logApi["Okto admin:<br/>getLogsForRecord"]
+    csrfApi["Okto admin:<br/>v1/auth/csrf-token"]
+    uploadApi["Okto admin:<br/>pages/OnBoard?type=image-upload"]
+    imageHost["images.okto.tech<br/>(hosted asset)"]
 
     user --> spa
-    spa -- "POST /api/lookup-token<br/>POST /api/bulk-lookup-tokens" --> flask
+    spa -- "POST /api/lookup-token<br/>POST /api/bulk-lookup-tokens<br/>POST /api/upload-token-image" --> flask
     flask -- "GET ?filters.address=..." --> listApi
     flask -- "GET ?id=<token_id>" --> logApi
+    flask -- "GET (read csrf)" --> csrfApi
+    flask -- "POST multipart (image-file, image-type)" --> uploadApi
     listApi -. records[] .-> flask
     logApi -. records[] (audit log) .-> flask
-    flask -- "{ results | rows }" --> spa
+    csrfApi -. csrf .-> flask
+    uploadApi -. "{data: hosted url}" .-> flask
+    uploadApi -. writes .-> imageHost
+    flask -- "{ results | rows | light+dark urls }" --> spa
 ```
 
 Three logical layers:
 
 - **Presentation** — `static/index.html`. A single-page app with a sidebar
-  (cookie input, navigation, recent lookups) and three panels: Token Lookup,
-  Bulk Operations, Export (placeholder). All state is in-memory; no
-  `localStorage`.
-- **BFF / adapter** — `app.py`. Exposes three endpoints (`/`,
-  `/api/lookup-token`, `/api/bulk-lookup-tokens`) and contains the
-  normalization + concurrency logic.
-- **Upstream** — `https://okto-admin.okto.tech`. Two AdminJS endpoints are
-  consumed: one to resolve `address -> token record`, another to derive the
-  authoritative on-chain `state` from the per-record audit log.
+  (cookie input, navigation, recent lookups) and four panels: Token Lookup,
+  Bulk Operations, Image Upload, Export (placeholder). UI state is in-memory
+  except Recent Lookups, which is mirrored to `localStorage`.
+- **BFF / adapter** — `app.py`. Exposes four endpoints (`/`,
+  `/api/lookup-token`, `/api/bulk-lookup-tokens`, `/api/upload-token-image`)
+  and contains the normalization, concurrency, and CSRF-bootstrap logic.
+- **Upstream** — `https://okto-admin.okto.tech`. Four endpoints are
+  consumed: list (token search), getLogsForRecord (state-from-audit-log),
+  v1/auth/csrf-token (CSRF bootstrap for image upload), and
+  pages/OnBoard?type=image-upload (the multipart asset upload, which writes
+  to `images.okto.tech`).
 
 ---
 
@@ -347,6 +363,174 @@ succeed.
 
 ---
 
+## Image upload design
+
+The **Image Upload** panel solves a very specific operator task: push the
+same logo (under one shared filename) into the Okto admin's image bucket
+twice — once for light-mode skins, once for dark-mode skins — and hand back
+both hosted URLs ready to paste into a token record or design hand-off.
+
+### Decoded upstream contract
+
+Both themes hit the same endpoint with the same payload shape; only the
+`image-type` form value differs.
+
+```
+POST https://okto-admin.okto.tech/api/pages/OnBoard?type=image-upload
+Content-Type: multipart/form-data
+Cookie: okto-admin=<session>
+x-csrf-token: <token>
+origin:  https://okto-admin.okto.tech
+referer: https://okto-admin.okto.tech/pages/OnBoard
+
+multipart fields:
+  image-file = <PNG bytes> ; filename="<base>.png" ; Content-Type: image/png
+  image-type = "app_images/light_defi_sdk_dcx"   (or "..._dark_defi_sdk_dcx")
+```
+
+Successful response: `{ "data": "https://images.okto.tech/<image-type>/<filename>" }`
+
+Backend constants (`app.py`):
+
+```python
+IMAGE_TYPE_LIGHT = "app_images/light_defi_sdk_dcx"
+IMAGE_TYPE_DARK  = "app_images/dark_defi_sdk_dcx"
+MAX_IMAGE_BYTES  = 5 * 1024 * 1024
+BASE_NAME_RE     = re.compile(r"^[A-Za-z0-9._\-]{1,80}$")
+```
+
+### CSRF discovery (the interesting part)
+
+The upload endpoint rejects any POST without an `x-csrf-token` header
+(`403 Forbidden`). The CSRF token is **not** in the OnBoard page HTML, **not**
+in any `<meta>` tag, and **not** in any cookie. It comes from a dedicated
+endpoint that the admin's JS bundle discovers via this snippet in
+`/on-load.js`:
+
+```js
+// /on-load.js — fetched by every admin page on first paint
+async function getCsrfToken() {
+  const response = await fetch("/api/v1/auth/csrf-token").then(r => r.json());
+  return response.csrf;          // -> "fUc4zFAj-peWtMwJ6TTB_cPrn00GNhxx8ri8"
+}
+```
+
+So the BFF replays that exact call before every upload request:
+
+```python
+def fetch_csrf_token(cookies: dict) -> str | None:
+    resp = requests.get(
+        f"{BASE_URL}/api/v1/auth/csrf-token",
+        headers=get_headers("/pages/OnBoard"),
+        cookies=cookies, timeout=10,
+    )
+    if resp.status_code != 200:
+        return None
+    token = resp.json().get("csrf")
+    return token if isinstance(token, str) and token.strip() else None
+```
+
+This is why **no extra UI input is needed for CSRF** — the user only ever
+pastes their `okto-admin` cookie; the CSRF token is bootstrapped server-side
+on every upload request.
+
+If the CSRF fetch fails (cookie expired, parser miss, etc.) the endpoint
+returns `502 { error: "Could not obtain CSRF token; please re-login..." }`.
+
+### Per-upload algorithm
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SPA as static/index.html
+    participant API as Flask /api/upload-token-image
+    participant CSRF as GET /api/v1/auth/csrf-token
+    participant Pool as ThreadPoolExecutor (2 workers)
+    participant Up as POST /api/pages/OnBoard?type=image-upload
+    participant Host as images.okto.tech
+
+    SPA->>API: multipart { base_name, session_cookie, light, dark }
+    API->>API: validate (regex, mime, size cap = 5 MB)
+    API->>CSRF: GET (with okto-admin cookie)
+    CSRF-->>API: { "csrf": "<token>" }
+    API->>Pool: submit upload_single_image x2
+    par light theme
+        Pool->>Up: POST multipart, image-type=app_images/light_defi_sdk_dcx,<br/>filename=<base>.png
+        Up-->>Host: writes file
+        Up-->>Pool: 200 { data: "https://images.okto.tech/.../<base>.png" }
+    and dark theme
+        Pool->>Up: POST multipart, image-type=app_images/dark_defi_sdk_dcx,<br/>filename=<base>.png
+        Up-->>Host: writes file
+        Up-->>Pool: 200
+    end
+    Pool-->>API: { light, dark }
+    API-->>SPA: { base_name, light: {ok,url,error,status}, dark: {...} }
+    SPA->>SPA: render two rows<br/>(Copy + Open per URL)
+```
+
+### Why fan out 2-wide instead of just doing two sequential calls
+
+- The two uploads share a single CSRF token (one fetch) and a single
+  session cookie. Doing them in parallel halves wall-clock for a flow
+  whose total latency is dominated by upstream RTT.
+- Two is the natural width for this task; there's nothing else to do
+  concurrently. The bigger `BULK_WORKERS=5` pool used by bulk lookup would
+  be over-engineering here.
+- Per-theme error isolation: if light succeeds and dark fails, the response
+  still returns both rows with their independent `ok`/`error` fields, so
+  the user can retry just the broken side without redoing the whole flow.
+
+### Filename rename semantics
+
+The user types a base name (e.g. `bipolar_logo`). On the backend:
+
+1. Strip a trailing `.png` if the user pasted a filename.
+2. Validate against `BASE_NAME_RE` (`[A-Za-z0-9._-]{1,80}`).
+3. For each theme, build `filename = f"{base_name}.png"` and pass that as
+   the multipart filename. The original filename of the dropped file is
+   discarded.
+
+Result URL is then deterministic:
+
+```
+https://images.okto.tech/app_images/<theme>_defi_sdk_dcx/<base>.png
+```
+
+The backend prefers a URL from the response body if one is present (the
+admin actually returns `{"data": "<url>"}`) but synthesizes the same URL as
+a fallback so the contract holds even if the response format changes.
+
+### Frontend wiring (`#panel-image-upload`)
+
+- One base-name input with a live `Will upload as: <name>.png` preview
+  (green when valid, red when invalid).
+- Two drop zones side-by-side (responsive: collapses to one column under
+  720 px), each accepting drag-and-drop or click-to-browse. Files are
+  validated client-side for `image/png` and the same 5 MB cap.
+- Both files persist in `imgState` independently, so you can pick light,
+  scroll around, then pick dark without losing the first one.
+- "Upload both" button stays disabled until base name is valid AND both
+  files are picked; a `N / 2 files chosen` pill mirrors progress.
+- Results region renders two rows after the response: green `LIGHT` /
+  `DARK` rows with the hosted URL, a Copy button, and an Open link
+  (target=`_blank`); failed themes show a red error pill with the upstream
+  message inline so partial success is preserved.
+
+### Failure modes
+
+- **CSRF fetch fails** (cookie expired, endpoint redirects): `502` with
+  `"Could not obtain CSRF token; please re-login to the Okto admin and retry."`
+- **One theme succeeds, one fails**: HTTP 200; the response carries both
+  rows independently. UI shows one green + one red row.
+- **Filename collision upstream** (uploading `<base>.png` twice): no
+  dedupe — the second upload overwrites the first, matching how the Okto
+  admin behaves when used manually.
+- **File too large / not a PNG**: rejected client-side first (clear inline
+  error), then again server-side at the validation gate before any upstream
+  call is made.
+
+---
+
 ## HTTP API reference
 
 All endpoints are JSON over HTTP. Errors come back as
@@ -405,6 +589,50 @@ Errors: `400` (missing cookie, empty/non-list addresses, over `MAX_BULK`).
 Individual address failures are *not* HTTP errors — they show up as
 `ok: false` rows so partial success is preserved.
 
+### `POST /api/upload-token-image`
+
+Upload paired light + dark PNGs under a single base filename. The only
+endpoint that takes `multipart/form-data` instead of JSON.
+
+Request (multipart form fields):
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `session_cookie` | string | Required. The `okto-admin` cookie value. |
+| `base_name`      | string | Required. Letters / digits / `._-`, max 80 chars. A trailing `.png` is stripped. |
+| `light`          | file   | Required. PNG, ≤ 5 MB. |
+| `dark`           | file   | Required. PNG, ≤ 5 MB. |
+
+200 OK:
+
+```json
+{
+  "base_name": "bipolar_logo",
+  "light": {
+    "ok": true,
+    "url": "https://images.okto.tech/app_images/light_defi_sdk_dcx/bipolar_logo.png",
+    "error": null,
+    "status": 200
+  },
+  "dark": {
+    "ok": true,
+    "url": "https://images.okto.tech/app_images/dark_defi_sdk_dcx/bipolar_logo.png",
+    "error": null,
+    "status": 200
+  }
+}
+```
+
+Errors:
+- `400` — missing cookie, missing files, invalid `base_name`, oversized
+  file, or non-image mime.
+- `502` — CSRF bootstrap failed (cookie likely expired) or upstream network
+  failure.
+
+Per-theme failures inside a 200 response surface as
+`{ ok: false, error: "...", status: <upstream-code> }` for that theme; the
+other theme's row still reports its own outcome independently.
+
 ### `GET /`
 
 Serves `static/index.html`.
@@ -421,12 +649,14 @@ Serves `static/index.html`.
 | Sidebar | Cookie input + nav + Recent Lookups | `<aside>` block |
 | Token Lookup panel | Single-address form, token card | `#panel-token-lookup` |
 | Bulk Operations panel | Textarea, file picker, results table, CSV/JSON download | `#panel-bulk` |
+| Image Upload panel | Base-name input, light + dark drop zones (side-by-side), results rows with Copy + Open | `#panel-image-upload` |
 | Export panel | Placeholder | `#panel-export` |
 | `<script>` Cookie wiring | `cookieInput` + status dot | top of script |
 | `<script>` Navigation | `switchPanel(name, el)` (accepts element to avoid `event.currentTarget`) | mid script |
 | `<script>` Single lookup | `doLookup`, `renderResults`, `addHistory`, `renderHistory` | mid script |
 | `<script>` Bulk lookup | `doBulkLookup`, `parseBulkAddresses`, `renderBulkResults`, file upload | bottom |
 | `<script>` Exports | `downloadBulkCsv`, `downloadBulkJson`, `downloadBlob`, `csvEscape` | bottom |
+| `<script>` Image upload | `validateImgBaseName`, `setImgFile`, `renderDropZone`, `wireDropZone`, `doImageUpload`, `renderImageResults` | bottom |
 
 Conventions worth noting:
 
@@ -450,6 +680,10 @@ All knobs live near the top of `app.py`:
 | `BASE_URL` | `https://okto-admin.okto.tech` | Upstream root |
 | `MAX_BULK` | `200` | Hard cap on bulk addresses per request |
 | `BULK_WORKERS` | `5` | Concurrent upstream calls during bulk fan-out |
+| `IMAGE_TYPE_LIGHT` | `app_images/light_defi_sdk_dcx` | Multipart `image-type` value for light-theme uploads |
+| `IMAGE_TYPE_DARK` | `app_images/dark_defi_sdk_dcx` | Multipart `image-type` value for dark-theme uploads |
+| `MAX_IMAGE_BYTES` | `5 * 1024 * 1024` | Per-file size cap (5 MB) for image upload |
+| `BASE_NAME_RE` | `^[A-Za-z0-9._\-]{1,80}$` | Allowed characters / length for the shared base filename |
 
 There is no `.env`. The session cookie is supplied per-request from the
 frontend; the server is stateless w.r.t. the user.
@@ -481,6 +715,16 @@ local use, do **not** expose this to a network you don't control.
 - **Frontend is one file.** Intentional for hackability, but it does mean
   large refactors mean editing one large HTML file rather than separate JS
   modules.
+- **Image upload is PNG-only and capped at 5 MB per file.** No client- or
+  server-side conversion / resizing; oversized or non-PNG files are
+  rejected. The pair is sent two-wide; there's no batch endpoint for more
+  than one light/dark pair per request.
+- **Image upload overwrites on filename collision.** Two uploads with the
+  same `base_name` resolve to the same hosted URL — the second one wins
+  silently, same as the manual admin UI.
+- **CSRF bootstrap is fetched on every upload request.** Cheap (one extra
+  GET) but not cached. If you upload many pairs in quick succession, every
+  request still does one CSRF round-trip first.
 
 ---
 
@@ -513,6 +757,15 @@ Common follow-ups, with the right surfaces to touch:
 - **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all) because
   this tool is intended for `localhost` use. Lock it down if you ever
   reverse-proxy this onto a real domain.
-- **No write actions.** Every endpoint is read-only relative to Okto. The
-  worst this tool can do upstream is read the same data the operator is
-  already entitled to see.
+- **Limited write surface.** Three of the four endpoints
+  (`/api/lookup-token`, `/api/bulk-lookup-tokens`, `GET /`) are read-only
+  relative to Okto. The fourth, `/api/upload-token-image`, is the only
+  write — it pushes files into the admin's image bucket
+  (`images.okto.tech`). It does **not** mutate any token, network, or user
+  record. The worst it can do upstream is overwrite a previously uploaded
+  image at the same `<base>.png` path under the hardcoded
+  `app_images/<theme>_defi_sdk_dcx` prefixes.
+- **CSRF token handling.** The Okto admin requires `x-csrf-token` for
+  state-changing requests. The BFF fetches it server-side via
+  `/api/v1/auth/csrf-token` using the operator's session cookie; the token
+  never appears in client code or the browser UI.
