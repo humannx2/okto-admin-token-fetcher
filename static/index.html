@@ -790,7 +790,15 @@
       const card = document.createElement("div");
       card.className = "token-card";
       const sym = (token.symbol || "?").slice(0, 4).toUpperCase();
-      const isActive = token.is_active;
+      const rawState = (typeof token.state === "string" && token.state.trim())
+        ? token.state.trim()
+        : (typeof token.status === "string" ? token.status.trim() : "");
+      const isActive = rawState
+        ? rawState.toUpperCase() === "ACTIVE"
+        : token.is_active === true;
+      const statusLabel = rawState
+        ? rawState.toUpperCase()
+        : (isActive ? "ACTIVE" : "INACTIVE");
 
       card.innerHTML = `
         <div class="token-card-header">
@@ -799,7 +807,7 @@
             <div class="token-name">${token.name || "Unknown"}</div>
             <div class="token-symbol">${token.symbol || "—"}</div>
           </div>
-          <span class="active-badge ${isActive ? 'on' : 'off'}">${isActive ? 'ACTIVE' : 'INACTIVE'}</span>
+          <span class="active-badge ${isActive ? 'on' : 'off'}">${statusLabel}</span>
         </div>
         <div class="token-fields">
           <div class="field-entry" style="grid-column:1/-1">
