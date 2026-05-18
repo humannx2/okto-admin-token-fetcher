@@ -5,7 +5,7 @@ import sys
 # ─────────────────────────────────────────────
 # CONFIG — update cookie when session expires
 # ─────────────────────────────────────────────
-SESSION_COOKIE = "s%3Ar4Uwoqza-xyTEETC8UnNeK9jVPx_DiBe.ZueYLzHG5OMGsKXVAjSbaNzzjNHfMltwrxDl%2FUdakxY"
+SESSION_COOKIE = ""
 
 BASE_URL = "https://okto-admin.okto.tech"
 

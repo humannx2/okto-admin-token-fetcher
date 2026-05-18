@@ -15,6 +15,12 @@ MAX_BULK = 200
 # Concurrency for the upstream fan-out in /api/bulk-lookup-tokens.
 BULK_WORKERS = 5
 
+# Image upload limits / constants.
+IMAGE_TYPE_LIGHT = "app_images/light_defi_sdk_dcx"
+IMAGE_TYPE_DARK  = "app_images/dark_defi_sdk_dcx"
+MAX_IMAGE_BYTES  = 5 * 1024 * 1024  # 5 MB cap per file
+BASE_NAME_RE     = re.compile(r"^[A-Za-z0-9._\-]{1,80}$")
+
 # The audit-log endpoint stores each change inside a stringified `difference`
 # field shaped like:
 #   "{is_tradable={before=false, after=true}, ...,
@@ -147,10 +153,7 @@ def lookup_single_token(token_address: str, cookies: dict):
         p = record.get("params", {})
         token_id = p.get("id")
 
-        # The upstream uses snake_case keys (e.g. `network_id`, `network_name`,
-        # `is_active`, `state`). Earlier code read camelCase which always
-        # returned None, masking real fields like Network. Read both shapes
-        # so we stay forwards-compatible.
+        # The upstream uses snake_case keys (e.g. `network_id`, `network_name`,`is_active`, `state`).
         def first(*keys):
             for k in keys:
                 v = p.get(k)
@@ -304,6 +307,162 @@ def bulk_lookup_tokens():
         "count": len(rows),
         "ok_count": ok_count,
         "error_count": error_count,
+    })
+
+
+def fetch_csrf_token(cookies: dict):
+    """Fetch the CSRF token the admin frontend uses for non-GET requests.
+
+    The frontend bundle (/on-load.js) calls /api/v1/auth/csrf-token which
+    returns ``{"csrf": "<token>"}``. We replay that exact call here. Returns
+    the token string or ``None`` on any failure (network error, non-200,
+    bad JSON, missing field).
+    """
+    try:
+        resp = requests.get(
+            f"{BASE_URL}/api/v1/auth/csrf-token",
+            headers=get_headers("/pages/OnBoard"),
+            cookies=cookies,
+            timeout=10,
+        )
+    except requests.exceptions.RequestException:
+        return None
+
+    if resp.status_code != 200:
+        return None
+
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+
+    token = data.get("csrf")
+    return token if isinstance(token, str) and token.strip() else None
+
+
+def upload_single_image(theme: str, base_name: str, file_bytes: bytes,
+                        cookies: dict, csrf_token: str):
+    """Upload one PNG to the OnBoard image-upload endpoint.
+
+    Returns ``(url, error_message, http_status)``. The Okto admin response is
+    shaped like ``{"data": "<hosted_url>"}``; we prefer that, falling back to
+    a deterministic synthesis ``https://images.okto.tech/<image-type>/<file>``.
+    """
+    image_type = IMAGE_TYPE_LIGHT if theme == "light" else IMAGE_TYPE_DARK
+    filename   = f"{base_name}.png"
+
+    headers = {
+        **get_headers("/pages/OnBoard"),
+        "origin":       BASE_URL,
+        "x-csrf-token": csrf_token,
+    }
+
+    try:
+        resp = requests.post(
+            f"{BASE_URL}/api/pages/OnBoard",
+            params={"type": "image-upload"},
+            headers=headers,
+            cookies=cookies,
+            files={"image-file": (filename, file_bytes, "image/png")},
+            data={"image-type": image_type},
+            timeout=30,
+        )
+    except requests.exceptions.RequestException as e:
+        return None, f"Network error: {e}", 502
+
+    if resp.status_code != 200:
+        snippet = (resp.text or "").strip()[:200]
+        msg = f"Upstream returned {resp.status_code}"
+        if snippet:
+            msg += f": {snippet}"
+        return None, msg, resp.status_code
+
+    # Try a few likely response shapes; fall back to deterministic URL.
+    url = None
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            for key in ("data", "url", "location"):
+                v = data.get(key)
+                if isinstance(v, str) and v.strip():
+                    url = v.strip()
+                    break
+            if not url:
+                inner = data.get("data")
+                if isinstance(inner, dict):
+                    v = inner.get("url") or inner.get("location")
+                    if isinstance(v, str) and v.strip():
+                        url = v.strip()
+    except ValueError:
+        pass
+
+    return url or f"https://images.okto.tech/{image_type}/{filename}", None, 200
+
+
+@app.route("/api/upload-token-image", methods=["POST"])
+def upload_token_image():
+    # Multipart, not JSON.
+    session_cookie = (request.form.get("session_cookie") or "").strip()
+    base_name      = (request.form.get("base_name") or "").strip()
+
+    if not session_cookie:
+        return jsonify({"error": "Session cookie is required."}), 400
+
+    # Normalise base name: strip a trailing .png so users can paste a filename.
+    if base_name.lower().endswith(".png"):
+        base_name = base_name[:-4]
+    if not base_name or not BASE_NAME_RE.match(base_name):
+        return jsonify({
+            "error": "Invalid base name. Use letters, digits, dot, dash, underscore (max 80 chars).",
+        }), 400
+
+    light = request.files.get("light")
+    dark  = request.files.get("dark")
+    if not light or not dark:
+        return jsonify({"error": "Both 'light' and 'dark' image files are required."}), 400
+
+    files_and_themes = [("light", light), ("dark", dark)]
+    payloads = {}
+    for theme, fs in files_and_themes:
+        mime = (fs.mimetype or "").lower()
+        if not (mime.startswith("image/") or mime == "application/octet-stream"):
+            return jsonify({"error": f"{theme.capitalize()} file is not an image (got {mime or 'unknown'})."}), 400
+        blob = fs.read()
+        if not blob:
+            return jsonify({"error": f"{theme.capitalize()} file is empty."}), 400
+        if len(blob) > MAX_IMAGE_BYTES:
+            mb = MAX_IMAGE_BYTES // (1024 * 1024)
+            return jsonify({"error": f"{theme.capitalize()} file is larger than {mb} MB."}), 400
+        payloads[theme] = blob
+
+    cookies = {"okto-admin": session_cookie}
+
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return jsonify({
+            "error": "Could not obtain CSRF token; please re-login to the Okto admin and retry.",
+        }), 502
+
+    def run(theme):
+        url, err, status = upload_single_image(
+            theme, base_name, payloads[theme], cookies, csrf_token,
+        )
+        return theme, url, err, status
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for theme, url, err, status in pool.map(run, ("light", "dark")):
+            results[theme] = {
+                "ok": err is None and bool(url),
+                "url": url,
+                "error": err,
+                "status": status,
+            }
+
+    return jsonify({
+        "base_name": base_name,
+        "light": results["light"],
+        "dark":  results["dark"],
     })
 
 
