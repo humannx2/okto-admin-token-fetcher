@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import re
 import os
@@ -8,6 +9,11 @@ app = Flask(__name__, static_folder="static")
 CORS(app)
 
 BASE_URL = "https://okto-admin.okto.tech"
+
+# Maximum addresses we accept in a single bulk-lookup request.
+MAX_BULK = 200
+# Concurrency for the upstream fan-out in /api/bulk-lookup-tokens.
+BULK_WORKERS = 5
 
 # The audit-log endpoint stores each change inside a stringified `difference`
 # field shaped like:
@@ -96,22 +102,18 @@ def fetch_token_state(token_id: str, cookies: dict):
 
     return None
 
-@app.route("/")
-def index():
-    return send_from_directory("static", "index.html")
+def lookup_single_token(token_address: str, cookies: dict):
+    """Resolve a single token address.
 
-@app.route("/api/lookup-token", methods=["POST"])
-def lookup_token():
-    body = request.json
-    token_address = body.get("address", "").strip()
-    session_cookie = body.get("session_cookie", "").strip()
-
+    Returns a tuple ``(results, error_message, http_status)`` where exactly one
+    of ``results`` / ``error_message`` is populated. ``http_status`` is the
+    suggested HTTP status for a single-address response (the bulk endpoint
+    re-uses ``error_message`` and ignores the status).
+    """
+    token_address = (token_address or "").strip()
     if not token_address:
-        return jsonify({"error": "Token address is required."}), 400
-    if not session_cookie:
-        return jsonify({"error": "Session cookie is required."}), 400
+        return None, "Token address is required.", 400
 
-    cookies = {"okto-admin": session_cookie}
     params = {"page": 1, "filters.address": token_address}
 
     try:
@@ -123,26 +125,29 @@ def lookup_token():
             timeout=10,
         )
     except requests.exceptions.RequestException as e:
-        return jsonify({"error": f"Network error: {str(e)}"}), 502
+        return None, f"Network error: {str(e)}", 502
 
     if resp.status_code == 401:
-        return jsonify({"error": "Session expired. Please update your cookie."}), 401
+        return None, "Session expired. Please update your cookie.", 401
 
     if resp.status_code != 200:
-        return jsonify({"error": f"Upstream returned {resp.status_code}"}), resp.status_code
+        return None, f"Upstream returned {resp.status_code}", resp.status_code
 
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        return None, "Upstream returned a non-JSON response.", 502
+
     records = data.get("records", [])
-
     if not records:
-        return jsonify({"error": f"No token found for address: {token_address}"}), 404
+        return None, f"No token found for address: {token_address}", 404
 
     results = []
     for record in records:
         p = record.get("params", {})
         token_id = p.get("id")
 
-        # Source of truth for the badge: the "STATE: <value>" tag exposed by
+        # Source of truth for the badge: the "STATE: <value>" value exposed by
         # the per-record audit-log endpoint. Falls back to the list payload's
         # own `isActive` / `status` only when the logs endpoint is unreachable.
         log_state = fetch_token_state(token_id, cookies)
@@ -176,7 +181,100 @@ def lookup_token():
             "coingecko_id": p.get("coingeckoId"),
         })
 
+    return results, None, 200
+
+
+@app.route("/")
+def index():
+    return send_from_directory("static", "index.html")
+
+
+@app.route("/api/lookup-token", methods=["POST"])
+def lookup_token():
+    body = request.json or {}
+    token_address = (body.get("address") or "").strip()
+    session_cookie = (body.get("session_cookie") or "").strip()
+
+    if not token_address:
+        return jsonify({"error": "Token address is required."}), 400
+    if not session_cookie:
+        return jsonify({"error": "Session cookie is required."}), 400
+
+    cookies = {"okto-admin": session_cookie}
+    results, error, status = lookup_single_token(token_address, cookies)
+
+    if error:
+        return jsonify({"error": error}), status
+
     return jsonify({"results": results, "count": len(results)})
+
+
+@app.route("/api/bulk-lookup-tokens", methods=["POST"])
+def bulk_lookup_tokens():
+    body = request.json or {}
+    raw_addresses = body.get("addresses") or []
+    session_cookie = (body.get("session_cookie") or "").strip()
+
+    if not session_cookie:
+        return jsonify({"error": "Session cookie is required."}), 400
+
+    if not isinstance(raw_addresses, list) or not raw_addresses:
+        return jsonify({"error": "addresses must be a non-empty array."}), 400
+
+    # Normalise, drop empties, dedupe while preserving order.
+    seen = set()
+    addresses = []
+    for a in raw_addresses:
+        if not isinstance(a, str):
+            continue
+        addr = a.strip()
+        if not addr or addr in seen:
+            continue
+        seen.add(addr)
+        addresses.append(addr)
+
+    if not addresses:
+        return jsonify({"error": "addresses must contain at least one non-empty string."}), 400
+
+    if len(addresses) > MAX_BULK:
+        return jsonify({
+            "error": f"Too many addresses ({len(addresses)}). Maximum is {MAX_BULK}.",
+        }), 400
+
+    cookies = {"okto-admin": session_cookie}
+
+    def run(addr: str):
+        results, error, status = lookup_single_token(addr, cookies)
+        if error:
+            return {
+                "address": addr,
+                "ok": False,
+                "error": error,
+                "status": status,
+                "tokens": [],
+            }
+        return {
+            "address": addr,
+            "ok": True,
+            "error": None,
+            "status": 200,
+            "tokens": results,
+        }
+
+    with ThreadPoolExecutor(max_workers=BULK_WORKERS) as pool:
+        # Preserve input order by mapping over the addresses list directly.
+        rows = list(pool.map(run, addresses))
+
+    ok_count = sum(1 for r in rows if r["ok"])
+    error_count = len(rows) - ok_count
+
+    return jsonify({
+        "rows": rows,
+        "count": len(rows),
+        "ok_count": ok_count,
+        "error_count": error_count,
+    })
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5050, debug=True)
