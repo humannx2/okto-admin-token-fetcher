@@ -1,9 +1,17 @@
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 from flask_cors import CORS
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
 import requests
 import re
 import os
+import urllib3
+
+# Suppress the per-request InsecureRequestWarning that the /api/proxy-image
+# endpoint would otherwise emit. The endpoint deliberately runs with
+# verify=False (see proxy_image() for the rationale); the warning would
+# spam the dev console on every avatar click.
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 app = Flask(__name__, static_folder="static")
 CORS(app)
@@ -20,6 +28,17 @@ IMAGE_TYPE_LIGHT = "app_images/light_defi_sdk_dcx"
 IMAGE_TYPE_DARK  = "app_images/dark_defi_sdk_dcx"
 MAX_IMAGE_BYTES  = 5 * 1024 * 1024  # 5 MB cap per file
 BASE_NAME_RE     = re.compile(r"^[A-Za-z0-9._\-]{1,80}$")
+
+# Hosts allowed by the /api/proxy-image SSRF guard. DEX Screener serves logos
+# from `cdn.dexscreener.com` and (occasionally) `dd.dexscreener.com`. Add to
+# this set only after confirming the upstream is a trustworthy image origin.
+PROXY_IMAGE_HOSTS = {
+    "cdn.dexscreener.com",
+    "dd.dexscreener.com",
+}
+# Cap the bytes we'll stream back through the proxy. Generous for token
+# logos, well under what a malicious actor could use to DoS the operator.
+PROXY_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
 # The audit-log endpoint stores each change inside a stringified `difference`
 # field shaped like:
@@ -221,6 +240,79 @@ def lookup_single_token(token_address: str, cookies: dict):
 @app.route("/")
 def index():
     return send_from_directory("static", "index.html")
+
+
+@app.route("/api/proxy-image", methods=["GET"])
+def proxy_image():
+    """Same-origin proxy for a small allowlist of image CDNs.
+
+    Browsers block reading the raw bytes of cross-origin images unless the
+    upstream sends permissive CORS headers (DEX Screener's CDN does not),
+    which blocks our "click avatar to copy PNG" flow. This endpoint fetches
+    the image server-side and re-emits it from the same origin so the
+    frontend's `fetch().blob()` succeeds.
+
+    Hardened against the obvious SSRF abuse cases:
+      - Only http(s) URLs are accepted (no `file://`, `gopher://`, etc.).
+      - The hostname must be in PROXY_IMAGE_HOSTS.
+      - The response is capped at PROXY_IMAGE_MAX_BYTES.
+      - Only image/* content types are returned to the caller.
+    """
+    url = (request.args.get("url") or "").strip()
+    if not url:
+        return jsonify({"error": "url query param is required"}), 400
+
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return jsonify({"error": "invalid url"}), 400
+
+    if parsed.scheme not in ("http", "https"):
+        return jsonify({"error": "unsupported scheme"}), 400
+    if (parsed.hostname or "").lower() not in PROXY_IMAGE_HOSTS:
+        return jsonify({"error": "host not in proxy allowlist"}), 403
+
+    try:
+        # SSL verification disabled on purpose for this one endpoint:
+        #  - The host is restricted to PROXY_IMAGE_HOSTS so we can't be
+        #    redirected to an attacker-controlled server.
+        #  - We only return the bytes back to the caller as image data
+        #    (no code execution, no auth context attached to the request).
+        #  - Many operator laptops sit behind corp SSL-intercepting proxies
+        #    whose root CA isn't in Python's certifi bundle; strict
+        #    verification would make this endpoint unusable for them.
+        # If you're hardening this in the future, install the corp root CA
+        # via REQUESTS_CA_BUNDLE and flip verify back to True.
+        r = requests.get(url, timeout=10, stream=True, verify=False)
+    except requests.exceptions.RequestException as e:
+        return jsonify({"error": f"upstream network error: {e}"}), 502
+
+    if r.status_code != 200:
+        return jsonify({"error": f"upstream returned {r.status_code}"}), r.status_code
+
+    content_type = (r.headers.get("content-type") or "").lower()
+    if not content_type.startswith("image/"):
+        return jsonify({"error": f"upstream is not an image (got {content_type or 'unknown'})"}), 415
+
+    # Read with a hard byte cap so a giant or open-ended response can't OOM
+    # the process. `+1` lets us detect "exactly at cap" vs "over cap".
+    body = r.raw.read(PROXY_IMAGE_MAX_BYTES + 1, decode_content=True)
+    if len(body) > PROXY_IMAGE_MAX_BYTES:
+        return jsonify({
+            "error": f"image larger than {PROXY_IMAGE_MAX_BYTES // (1024*1024)} MB",
+        }), 413
+
+    return Response(
+        body,
+        status=200,
+        headers={
+            "Content-Type": content_type,
+            # A short cache makes repeated copy clicks instant without
+            # storing third-party images persistently.
+            "Cache-Control": "private, max-age=600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @app.route("/api/lookup-token", methods=["POST"])
@@ -467,4 +559,7 @@ def upload_token_image():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5050, debug=True)
+    # Bind to loopback only so the Werkzeug debugger (and the rest of the
+    # API) is never reachable from other devices on the LAN. This is a
+    # local-only operator tool; never expose it on 0.0.0.0.
+    app.run(host="127.0.0.1", port=5050, debug=True)

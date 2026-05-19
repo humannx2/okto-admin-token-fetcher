@@ -178,6 +178,68 @@
     gap: 10px;
   }
 
+  /* Collapsed state: hide the textarea entirely (cookie value stays in the
+     DOM so the rest of the JS can keep reading cookieInput.value), and show
+     the pill row instead. */
+  .cookie-group.collapsed textarea,
+  .cookie-group.collapsed .cookie-status { display: none; }
+  .cookie-group:not(.collapsed) .cookie-pill { display: none; }
+
+  .cookie-pill {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--sage-dim);
+    border: 1px solid rgba(95,122,82,0.3);
+    border-radius: 12px;
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--sage);
+    animation: fadeUp 0.2s ease;
+  }
+  .cookie-pill .pill-lock {
+    color: var(--sage);
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+  .cookie-pill .pill-label { flex: 1; }
+  .cookie-pill .pill-btn {
+    background: transparent;
+    border: 1px solid rgba(95,122,82,0.4);
+    color: var(--sage);
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+    transition: all 0.15s ease;
+    box-shadow: none;
+    transform: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+  }
+  .cookie-pill .pill-btn:hover {
+    background: var(--sage);
+    color: var(--surface);
+    border-color: var(--sage);
+    transform: none;
+    box-shadow: none;
+  }
+  .cookie-pill .pill-btn.danger {
+    border-color: rgba(184,52,30,0.35);
+    color: var(--red);
+  }
+  .cookie-pill .pill-btn.danger:hover {
+    background: var(--red);
+    color: var(--surface);
+    border-color: var(--red);
+  }
+
   textarea {
     background: var(--bg);
     border: 1px solid var(--border);
@@ -533,6 +595,53 @@
     box-shadow: 0 2px 8px rgba(188,54,27,0.2);
   }
 
+  /* When DEX Screener returns a logo we swap the gradient+letters out for an
+     <img>. Keeps the same circular footprint so the card layout doesn't shift. */
+  .token-avatar.has-image {
+    background: var(--surface2);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    position: relative;
+  }
+  .token-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .token-avatar img.loaded { opacity: 1; }
+
+  /* Click-to-copy: hover shows a dim copy-icon overlay; .copied flashes a
+     sage success state for ~1.5s; .copy-error flashes red on failure. */
+  .token-avatar .avatar-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(31, 26, 20, 0);
+    color: #faf6ec;
+    opacity: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    transition: opacity 0.18s ease, background 0.18s ease;
+  }
+  .token-avatar.has-image:hover .avatar-overlay {
+    opacity: 1;
+    background: rgba(31, 26, 20, 0.55);
+  }
+  .token-avatar.copied .avatar-overlay {
+    opacity: 1;
+    background: rgba(74, 124, 58, 0.85);
+  }
+  .token-avatar.copy-error .avatar-overlay {
+    opacity: 1;
+    background: rgba(184, 52, 30, 0.85);
+  }
+  .token-avatar.has-image:active img { transform: scale(0.96); transition: transform 0.1s; }
+
   .token-name {
     font-family: var(--serif);
     font-size: 22px;
@@ -604,6 +713,24 @@
     color: var(--accent);
     font-weight: 600;
   }
+
+  /* Deeplink value is rendered via a CSS pseudo-element so its text is
+     neither selectable (no drag-highlight) nor searchable via the browser's
+     find-in-page (Cmd/Ctrl+F skips ::before/::after content in Chrome,
+     Safari, and Firefox). The real URL lives on data-deeplink and is read
+     by the existing delegated `.copy-btn[data-copy]` handler. */
+  .deeplink-val {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--plum);
+    font-weight: 500;
+    word-break: break-all;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+    line-height: 1.5;
+  }
+  .deeplink-val::before { content: attr(data-deeplink); }
 
   .copy-btn {
     background: none;
@@ -1147,12 +1274,24 @@
 
   <!-- Sidebar -->
   <aside>
-    <div class="cookie-group">
+    <div class="cookie-group" id="cookieGroup">
       <div class="section-label"><em>Session</em> Cookie</div>
-      <textarea id="cookieInput" placeholder="Paste okto-admin cookie value here…"></textarea>
+      <textarea id="cookieInput" placeholder="Paste okto-admin cookie value here…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
       <div class="cookie-status">
         <div class="dot" id="cookieDot"></div>
         <span id="cookieStatusText" style="color:var(--text-muted);">No cookie set</span>
+      </div>
+      <!-- Collapsed view: shown only when .cookie-group.collapsed is set.
+           Keeps the cookie hidden from view while leaving the value inside
+           the (hidden) textarea so the rest of the app keeps reading it. -->
+      <div class="cookie-pill" id="cookiePill" role="status" aria-live="polite">
+        <svg class="pill-lock" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+        </svg>
+        <span class="pill-label">Cookie set &amp; hidden</span>
+        <button type="button" class="pill-btn" id="cookieEditBtn" title="Edit cookie">Edit</button>
+        <button type="button" class="pill-btn danger" id="cookieClearBtn" title="Clear cookie">Clear</button>
       </div>
     </div>
 
@@ -1436,13 +1575,40 @@
   const cookieDot = document.getElementById("cookieDot");
   const cookieStatusText = document.getElementById("cookieStatusText");
 
-  cookieInput.addEventListener("input", () => {
+  const cookieGroup    = document.getElementById("cookieGroup");
+  const cookieEditBtn  = document.getElementById("cookieEditBtn");
+  const cookieClearBtn = document.getElementById("cookieClearBtn");
+
+  // Debounce timer for the auto-collapse so we don't fire mid-paste while
+  // the user is still typing/correcting the cookie value.
+  let cookieCollapseTimer = null;
+
+  function isCookieValid(val) {
+    return typeof val === "string" && val.trim().length > 20;
+  }
+
+  function collapseCookie() {
+    if (!isCookieValid(cookieInput.value)) return;
+    cookieGroup.classList.add("collapsed");
+  }
+
+  function expandCookie(opts = {}) {
+    cookieGroup.classList.remove("collapsed");
+    if (opts.focus) {
+      // Select-all so the next paste/keypress replaces the existing value
+      // cleanly without the user having to manually clear it first.
+      cookieInput.focus();
+      cookieInput.select();
+    }
+  }
+
+  function updateCookieStatus() {
     const val = cookieInput.value.trim();
-    if (val.length > 20) {
+    if (isCookieValid(val)) {
       cookieDot.classList.add("active");
       cookieDot.classList.remove("error");
       cookieStatusText.style.color = "var(--sage)";
-      cookieStatusText.textContent = "Cookie set";
+      cookieStatusText.textContent = "Cookie set — hiding…";
     } else if (val.length > 0) {
       cookieDot.classList.remove("active");
       cookieDot.classList.add("error");
@@ -1453,6 +1619,46 @@
       cookieStatusText.style.color = "var(--text-muted)";
       cookieStatusText.textContent = "No cookie set";
     }
+  }
+
+  cookieInput.addEventListener("input", () => {
+    updateCookieStatus();
+
+    // Any edit invalidates a pending auto-collapse.
+    if (cookieCollapseTimer) {
+      clearTimeout(cookieCollapseTimer);
+      cookieCollapseTimer = null;
+    }
+
+    // If the field is now valid, schedule a collapse. 700ms is long enough
+    // for the user to see the green "Cookie set" confirmation and short
+    // enough that it feels responsive.
+    if (isCookieValid(cookieInput.value)) {
+      cookieCollapseTimer = setTimeout(() => {
+        cookieStatusText.textContent = "Cookie set";
+        collapseCookie();
+      }, 700);
+    }
+  });
+
+  // Collapse immediately when focus leaves the textarea with a valid value
+  // (e.g. user tabs away or clicks Lookup) — avoids waiting for the timer.
+  cookieInput.addEventListener("blur", () => {
+    if (isCookieValid(cookieInput.value)) {
+      if (cookieCollapseTimer) {
+        clearTimeout(cookieCollapseTimer);
+        cookieCollapseTimer = null;
+      }
+      collapseCookie();
+    }
+  });
+
+  cookieEditBtn.addEventListener("click", () => expandCookie({ focus: true }));
+
+  cookieClearBtn.addEventListener("click", () => {
+    cookieInput.value = "";
+    updateCookieStatus();
+    expandCookie({ focus: true });
   });
 
   // Nav
@@ -1521,6 +1727,132 @@
     b.style.display = "flex";
   }
 
+  // DEX Screener logo fetch + per-session cache. Misses (null) are cached
+  // too so we don't re-hit the API for tokens DEX Screener doesn't index.
+  const DEXSCREENER_LOGO_CACHE = new Map();
+
+  async function fetchTokenLogo(address) {
+    if (!address) return null;
+    const key = address.toLowerCase();
+    if (DEXSCREENER_LOGO_CACHE.has(key)) return DEXSCREENER_LOGO_CACHE.get(key);
+    try {
+      const resp = await fetch(
+        `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(address)}`
+      );
+      if (!resp.ok) { DEXSCREENER_LOGO_CACHE.set(key, null); return null; }
+      const data = await resp.json();
+      // Pairs where the queried address is the *quote* token would expose
+      // the wrong logo (the base token's). Filter to base-side matches only.
+      const pair = (data.pairs || []).find(p =>
+        p?.baseToken?.address?.toLowerCase() === key && p?.info?.imageUrl
+      );
+      const url = pair?.info?.imageUrl || null;
+      DEXSCREENER_LOGO_CACHE.set(key, url);
+      return url;
+    } catch {
+      DEXSCREENER_LOGO_CACHE.set(key, null);
+      return null;
+    }
+  }
+
+  // SVG snippets for the avatar-overlay states. Sized for the 42×42 avatar.
+  const AVATAR_COPY_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/></svg>`;
+  const AVATAR_CHECK_SVG = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 4.5"/></svg>`;
+  const AVATAR_ERROR_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+
+  function flashAvatarFeedback(avatarEl, state) {
+    const overlay = avatarEl.querySelector(".avatar-overlay");
+    if (!overlay) return;
+    if (state === "copied") {
+      overlay.innerHTML = AVATAR_CHECK_SVG;
+      avatarEl.classList.add("copied");
+    } else if (state === "error") {
+      overlay.innerHTML = AVATAR_ERROR_SVG;
+      avatarEl.classList.add("copy-error");
+    }
+    setTimeout(() => {
+      avatarEl.classList.remove("copied", "copy-error");
+      overlay.innerHTML = AVATAR_COPY_SVG;
+    }, 1500);
+  }
+
+  // Decode any image blob into a real PNG blob via a canvas re-encode.
+  // Required because DEX Screener's CDN frequently returns JPEG even when
+  // asked for `format=png`, and Chrome's ClipboardItem rejects MIME/byte
+  // mismatches (you cannot just relabel JPEG bytes as "image/png"). Works
+  // here because the source comes from our same-origin proxy, so the
+  // canvas is not tainted.
+  async function blobToPng(srcBlob) {
+    const url = URL.createObjectURL(srcBlob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload  = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width  = img.naturalWidth  || 256;
+      canvas.height = img.naturalHeight || 256;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return await new Promise((resolve, reject) => {
+        canvas.toBlob(b => b ? resolve(b) : reject(new Error("toBlob failed")), "image/png");
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Click-to-copy for token avatars. Tries to write the actual image bytes
+  // to the clipboard (so the user can paste into Figma, Notion, etc.); if
+  // that fails, falls back to copying the image URL as text.
+  //
+  // Three important details:
+  //  1. We fetch through the local /api/proxy-image endpoint instead of
+  //     hitting DEX Screener directly. DEX Screener's CDN doesn't send
+  //     `Access-Control-Allow-Origin: *` on raw images, so a direct
+  //     cross-origin fetch().blob() fails — that's the bug that previously
+  //     dropped us into the URL-only fallback.
+  //  2. We canvas-re-encode whatever the upstream returned into a real
+  //     PNG before handing it to the clipboard. DEX Screener often ignores
+  //     `format=png` and returns JPEG; Chrome's ClipboardItem rejects
+  //     mislabelled bytes.
+  //  3. We pass a *Promise<Blob>* into ClipboardItem rather than awaiting
+  //     the blob first. Chrome enforces a strict user-gesture window
+  //     around navigator.clipboard.write; any `await` before the
+  //     ClipboardItem is constructed risks tripping that check. Passing
+  //     the promise keeps the call synchronous within the click handler.
+  async function copyImageToClipboard(url, avatarEl) {
+    const proxied = `/api/proxy-image?url=${encodeURIComponent(url)}`;
+
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) {
+        throw new Error("Clipboard image API unavailable");
+      }
+      const pngBlobPromise = fetch(proxied, { cache: "force-cache" })
+        .then(r => {
+          if (!r.ok) throw new Error(`proxy ${r.status}`);
+          return r.blob();
+        })
+        .then(blobToPng);
+
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": pngBlobPromise }),
+      ]);
+      flashAvatarFeedback(avatarEl, "copied");
+    } catch {
+      // Best-effort fallback: at least put the URL on the clipboard so
+      // the operator can paste-and-fetch elsewhere.
+      try {
+        await navigator.clipboard.writeText(url);
+        flashAvatarFeedback(avatarEl, "copied");
+      } catch {
+        flashAvatarFeedback(avatarEl, "error");
+      }
+    }
+  }
+
   function renderResults(results) {
     const area = document.getElementById("resultsArea");
     area.innerHTML = "";
@@ -1538,7 +1870,12 @@
     results.forEach(token => {
       const card = document.createElement("div");
       card.className = "token-card";
-      const sym = (token.symbol || "?").slice(0, 4).toUpperCase();
+
+      // Every upstream-controlled field is HTML-escaped before insertion.
+      // Token fields originate from the Okto admin response and are not
+      // trustworthy as HTML — a token named "<script>…" would otherwise
+      // execute in the operator's browser.
+      const sym = escapeHtml((token.symbol || "?").slice(0, 4).toUpperCase());
       const rawState = (typeof token.state === "string" && token.state.trim())
         ? token.state.trim()
         : (typeof token.status === "string" ? token.status.trim() : "");
@@ -1549,80 +1886,148 @@
         ? rawState.toUpperCase()
         : (isActive ? "ACTIVE" : "INACTIVE");
 
+      const safeName     = escapeHtml(token.name   || "Unknown");
+      const safeSymbol   = escapeHtml(token.symbol || "—");
+      const safeAddr     = escapeHtml(token.address || "—");
+      const safeTokenId  = escapeHtml(token.token_id || "—");
+      const safeNetName  = escapeHtml(token.network_name || "—");
+      const safeNetId    = escapeHtml(token.network_id || "");
+      const safeChainId  = token.chain_id ? escapeHtml(String(token.chain_id)) : "";
+      const safeDecimals = token.decimals == null ? "—" : escapeHtml(String(token.decimals));
+      const safeCoinId   = escapeHtml(token.coingecko_id || "");
+
+      // CoinDCX Go deeplink — derived from the token_id, only shown when a
+      // token_id is available. URL-encode the id so any unusual characters
+      // (shouldn't happen, but defensive) don't break the query string.
+      const deeplink = token.token_id
+        ? `dcxgo://go.coindcx.com/defi_trade_buy_bs?target=web3&tokenId=${encodeURIComponent(token.token_id)}`
+        : null;
+
       card.innerHTML = `
         <div class="token-card-header">
           <div class="token-avatar">${sym}</div>
           <div>
-            <div class="token-name">${token.name || "Unknown"}</div>
-            <div class="token-symbol">${token.symbol || "—"}</div>
+            <div class="token-name">${safeName}</div>
+            <div class="token-symbol">${safeSymbol}</div>
           </div>
-          <span class="active-badge ${isActive ? 'on' : 'off'}">${statusLabel}</span>
+          <span class="active-badge ${isActive ? 'on' : 'off'}">${escapeHtml(statusLabel)}</span>
         </div>
         <div class="token-fields">
           <div class="field-entry" style="grid-column:1/-1">
             <div class="field-key">Token ID</div>
             <div class="field-val id-val">
-              ${token.token_id || "—"}
-              <button class="copy-btn" onclick="copyText('${token.token_id}', this)" title="Copy">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
-                </svg>
-              </button>
+              ${safeTokenId}
+              ${token.token_id ? copyButton(token.token_id) : ""}
             </div>
           </div>
+          ${deeplink ? `
+          <div class="field-entry" style="grid-column:1/-1">
+            <div class="field-key">Deeplink</div>
+            <div class="field-val">
+              <span class="deeplink-val" data-deeplink="${escapeAttr(deeplink)}" aria-label="CoinDCX Go deeplink"></span>
+              ${copyButton(deeplink)}
+            </div>
+          </div>` : ""}
           <div class="field-entry" style="grid-column:1/-1">
             <div class="field-key">Address</div>
             <div class="field-val">
-              <span style="word-break:break-all">${token.address || "—"}</span>
-              <button class="copy-btn" onclick="copyText('${token.address}', this)" title="Copy">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
-                </svg>
-              </button>
+              <span style="word-break:break-all">${safeAddr}</span>
+              ${token.address ? copyButton(token.address) : ""}
             </div>
           </div>
           <div class="field-entry">
             <div class="field-key">Network</div>
-            <div class="field-val" title="${token.network_id || ""}">
-              ${token.network_name || "—"}${token.chain_id ? ` <span style="color:var(--text-dim)">· chain ${token.chain_id}</span>` : ""}
+            <div class="field-val" title="${escapeAttr(token.network_id || "")}">
+              ${safeNetName}${safeChainId ? ` <span style="color:var(--text-dim)">· chain ${safeChainId}</span>` : ""}
             </div>
           </div>
           <div class="field-entry">
             <div class="field-key">Decimals</div>
-            <div class="field-val">${token.decimals ?? "—"}</div>
+            <div class="field-val">${safeDecimals}</div>
           </div>
           ${token.network_id ? `
           <div class="field-entry" style="grid-column:1/-1">
             <div class="field-key">Network ID</div>
             <div class="field-val">
-              <span style="word-break:break-all">${token.network_id}</span>
-              <button class="copy-btn" onclick="copyText('${token.network_id}', this)" title="Copy">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
-                </svg>
-              </button>
+              <span style="word-break:break-all">${safeNetId}</span>
+              ${copyButton(token.network_id)}
             </div>
           </div>` : ""}
           ${token.coingecko_id ? `
           <div class="field-entry">
             <div class="field-key">CoinGecko ID</div>
-            <div class="field-val">${token.coingecko_id}</div>
+            <div class="field-val">${safeCoinId}</div>
           </div>` : ""}
         </div>
       `;
 
       area.appendChild(card);
+
+      // Progressive enhancement: try to swap the gradient+letters avatar for
+      // the token's DEX Screener logo. Non-blocking; silent fallback to the
+      // existing text avatar on any failure.
+      const avatarEl = card.querySelector(".token-avatar");
+      if (avatarEl && token.address) {
+        fetchTokenLogo(token.address).then(url => {
+          if (!url) return;
+          const img = new Image();
+          img.referrerPolicy = "no-referrer";
+          img.alt = "";
+          img.onload = () => {
+            avatarEl.classList.add("has-image");
+            avatarEl.innerHTML = "";
+            avatarEl.appendChild(img);
+
+            // Click-to-copy: dim hover overlay carrying a copy icon, which
+            // flashes to a checkmark (or X on hard failure) for ~1.5s.
+            const overlay = document.createElement("div");
+            overlay.className = "avatar-overlay";
+            overlay.innerHTML = AVATAR_COPY_SVG;
+            avatarEl.appendChild(overlay);
+            avatarEl.title = "Click to copy image to clipboard";
+            avatarEl.setAttribute("role", "button");
+            avatarEl.setAttribute("tabindex", "0");
+            avatarEl.addEventListener("click", () => copyImageToClipboard(url, avatarEl));
+            avatarEl.addEventListener("keydown", e => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                copyImageToClipboard(url, avatarEl);
+              }
+            });
+
+            requestAnimationFrame(() => img.classList.add("loaded"));
+          };
+          img.onerror = () => { /* keep text avatar */ };
+          img.src = url;
+        });
+      }
     });
   }
 
+  // Single source of truth for copy actions. Buttons carry the literal value
+  // on a `data-copy` attribute; a single delegated click handler reads it
+  // back. This avoids the historical `onclick="copyText('${value}')"`
+  // pattern, which interleaves a JS string literal inside an HTML attribute
+  // and breaks the moment the value contains a quote — even with escaping,
+  // since `&#39;` decodes back to `'` before the JS parser sees it.
   function copyText(text, btn) {
-    navigator.clipboard.writeText(text).then(() => {
-      btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--green)" stroke-width="2"><path d="M3 8l3.5 3.5L13 4.5"/></svg>`;
+    if (text == null) return;
+    navigator.clipboard.writeText(String(text)).then(() => {
+      if (!btn) return;
+      btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--sage)" stroke-width="2"><path d="M3 8l3.5 3.5L13 4.5"/></svg>`;
       setTimeout(() => {
         btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/></svg>`;
       }, 1500);
     });
   }
+
+  // Delegated handler — works for every .copy-btn rendered anywhere in the
+  // page (token cards, bulk table, image-result rows, future panels).
+  document.addEventListener("click", e => {
+    const btn = e.target.closest(".copy-btn[data-copy]");
+    if (!btn) return;
+    copyText(btn.getAttribute("data-copy"), btn);
+  });
 
   function addHistory(address, results) {
     const now = new Date();
@@ -1828,8 +2233,8 @@
   }
 
   function copyButton(text) {
-    if (!text) return "";
-    return `<button class="copy-btn" onclick="copyText('${escapeAttr(text)}', this)" title="Copy">
+    if (text == null || text === "") return "";
+    return `<button type="button" class="copy-btn" data-copy="${escapeAttr(text)}" title="Copy">
       <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
       </svg>
@@ -2206,7 +2611,7 @@
           <div class="res-caption">Final Link</div>
           <div class="res-link-line">
             <span class="res-url"><a href="${escapeAttr(r.url)}" target="_blank" rel="noopener">${escapeHtml(r.url)}</a></span>
-            <button class="copy-btn" onclick="copyText('${escapeAttr(r.url)}', this)" title="Copy URL">
+            <button type="button" class="copy-btn" data-copy="${escapeAttr(r.url)}" title="Copy URL">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                 <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
               </svg>
@@ -2243,7 +2648,7 @@
         <div class="res-caption">SDUI Link</div>
         <div class="res-link-line">
           <span class="res-url">${escapeHtml(sduiUrl)}</span>
-          <button class="copy-btn" onclick="copyText('${escapeAttr(sduiUrl)}', this)" title="Copy SDUI URL">
+          <button type="button" class="copy-btn" data-copy="${escapeAttr(sduiUrl)}" title="Copy SDUI URL">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
               <rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/>
             </svg>
