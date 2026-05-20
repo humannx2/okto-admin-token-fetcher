@@ -103,9 +103,10 @@
     display: grid;
     place-items: center;
     font-family: var(--serif);
-    font-size: 19px;
+    font-size: 14px;
     font-weight: 400;
     font-style: italic;
+    letter-spacing: 0.02em;
     color: #faf6ec;
     flex-shrink: 0;
     box-shadow: 0 2px 8px rgba(188,54,27,0.25);
@@ -732,6 +733,127 @@
   }
   .deeplink-val::before { content: attr(data-deeplink); }
 
+  /* Generated banners (light + dark). Each tile is a same-origin PNG from
+     /api/render-banner with the searched token's logo composited onto the
+     standard template. Click-to-copy reuses the .avatar-overlay states. */
+  .token-banners {
+    padding: 0 22px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  /* "Generate banners" CTA — sits in the banner slot until the user opts
+     into the (slightly slow) DEX Screener + Pillow render round-trip. */
+  .banner-generate {
+    padding: 0 22px 22px;
+  }
+  .banner-generate-btn {
+    width: 100%;
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px dashed var(--border-bright);
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: all 0.18s ease;
+  }
+  .banner-generate-btn:hover:not(:disabled) {
+    background: var(--surface);
+    border-color: var(--accent);
+    color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+  }
+  .banner-generate-btn:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  .banner-generate-btn .spinner { width: 13px; height: 13px; }
+  /* Floating download action on the top-right of every rendered banner tile.
+     stopPropagation in the click handler keeps the tile's copy-to-clipboard
+     gesture from also firing. */
+  .banner-download {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: rgba(31, 26, 20, 0.55);
+    color: #faf6ec;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
+    z-index: 2;
+  }
+  .token-banner:hover .banner-download {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .banner-download:hover { background: rgba(31, 26, 20, 0.85); }
+  .banner-download.downloaded {
+    background: rgba(74, 124, 58, 0.9);
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .token-banner {
+    width: 100%;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+    background: var(--surface2);
+    aspect-ratio: 1005 / 156;
+  }
+  .token-banner img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .token-banner img.loaded { opacity: 1; }
+  .token-banner .avatar-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(31, 26, 20, 0);
+    color: #faf6ec;
+    opacity: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    transition: opacity 0.18s ease, background 0.18s ease;
+  }
+  .token-banner:hover .avatar-overlay {
+    opacity: 1;
+    background: rgba(31, 26, 20, 0.45);
+  }
+  .token-banner.copied .avatar-overlay {
+    opacity: 1;
+    background: rgba(74, 124, 58, 0.78);
+  }
+  .token-banner.copy-error .avatar-overlay {
+    opacity: 1;
+    background: rgba(184, 52, 30, 0.78);
+  }
+  .token-banner:active img { transform: scale(0.995); transition: transform 0.1s; }
+
   .copy-btn {
     background: none;
     border: none;
@@ -1265,7 +1387,7 @@
 <body>
 
 <header>
-  <div class="logo-mark">o</div>
+  <div class="logo-mark">AD</div>
   <h1>Aditya's Okto <em>Dashboard</em></h1>
   <span>localhost:5050</span>
 </header>
@@ -1305,7 +1427,7 @@
             <circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/>
           </svg>
           Token Lookup
-          <span class="nav-badge">v1</span>
+          <span class="nav-badge">v2.1</span>
         </div>
         <div class="nav-item" onclick="switchPanel('bulk', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1759,6 +1881,8 @@
   const AVATAR_COPY_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/></svg>`;
   const AVATAR_CHECK_SVG = `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l3.5 3.5L13 4.5"/></svg>`;
   const AVATAR_ERROR_SVG = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+  // Download glyph for the banner tile's corner action button. Arrow-into-tray.
+  const BANNER_DOWNLOAD_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10"/></svg>`;
 
   function flashAvatarFeedback(avatarEl, state) {
     const overlay = avatarEl.querySelector(".avatar-overlay");
@@ -1849,6 +1973,39 @@
         flashAvatarFeedback(avatarEl, "copied");
       } catch {
         flashAvatarFeedback(avatarEl, "error");
+      }
+    }
+  }
+
+  // Same shape as copyImageToClipboard but for banner tiles. The URL is
+  // already same-origin (/api/render-banner), so we skip the /api/proxy-image
+  // hop. We still canvas-re-encode through blobToPng — the Pillow output is
+  // always PNG today, but the round-trip costs ~5ms and guarantees the
+  // ClipboardItem MIME matches the bytes if the backend ever changes format.
+  // flashAvatarFeedback works on any element with an .avatar-overlay child,
+  // so the banner tile reuses the existing copied/copy-error animations.
+  async function copyBannerToClipboard(url, el) {
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) {
+        throw new Error("Clipboard image API unavailable");
+      }
+      const pngBlobPromise = fetch(url, { cache: "force-cache" })
+        .then(r => {
+          if (!r.ok) throw new Error(`banner ${r.status}`);
+          return r.blob();
+        })
+        .then(blobToPng);
+
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": pngBlobPromise }),
+      ]);
+      flashAvatarFeedback(el, "copied");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(new URL(url, location.origin).toString());
+        flashAvatarFeedback(el, "copied");
+      } catch {
+        flashAvatarFeedback(el, "error");
       }
     }
   }
@@ -2001,7 +2158,146 @@
           img.src = url;
         });
       }
+
+      // Banner generation is opt-in: each token card gets a CTA button.
+      // We don't auto-fire /api/render-banner because the round-trip costs
+      // a DEX Screener fetch + a logo fetch + Pillow composite — fine on
+      // demand, wasteful for every lookup. Clicking the button replaces it
+      // with the rendered light + dark tiles (click to copy, hover for a
+      // download-as-PNG action).
+      if (token.address) {
+        const slot = document.createElement("div");
+        slot.className = "banner-generate";
+
+        const btn = document.createElement("button");
+        btn.className = "banner-generate-btn";
+        btn.type = "button";
+        btn.innerHTML = `${AVATAR_COPY_SVG}<span>Generate banners (light + dark)</span>`;
+        btn.addEventListener("click", () => generateBanners(token.address, token.symbol || "token", slot, btn));
+
+        slot.appendChild(btn);
+        card.appendChild(slot);
+      }
     });
+  }
+
+  // Replaces the "Generate banners" button with two rendered tiles.
+  // Each tile click copies the PNG to the clipboard; the hover-revealed
+  // corner button downloads it as a real .png file. Failures (no DEX
+  // Screener logo, network error) reset the button so the user can retry.
+  async function generateBanners(address, symbol, slot, btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span><span>Generating banners…</span>`;
+
+    const themes = ["light", "dark"];
+    // Pass the Okto-reported symbol along: the backend uses it to redraw
+    // the baked-in "FARTCOIN:" ticker. Falls back to DEX Screener's
+    // symbol server-side when omitted, but Okto is the source of truth
+    // for what we actually trade.
+    const symParam = symbol ? `&symbol=${encodeURIComponent(symbol)}` : "";
+    // Per-click cache buster so each Generate-banners press fetches a
+    // fresh PNG. Without this, a stale browser cache (or service worker)
+    // would silently serve last session's render — painful while we're
+    // iterating on template, coords, or ticker rendering.
+    const cacheBuster = `&t=${Date.now()}`;
+    const urls = themes.map(theme => ({
+      theme,
+      url: `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${cacheBuster}`,
+    }));
+
+    // Pre-check that the first banner renders OK so we can show a useful
+    // error state before swapping the button out. We hand the same
+    // cache-busted URL to the <img> tile below, so the browser HTTP cache
+    // satisfies the second request from this fetch without re-rendering
+    // on the server — no extra backend work on the happy path.
+    try {
+      const probe = await fetch(urls[0].url, { cache: "no-store" });
+      if (!probe.ok) {
+        const msg = probe.status === 404
+          ? "No DEX Screener logo for this token"
+          : `Banner render failed (${probe.status})`;
+        btn.disabled = false;
+        btn.innerHTML = `${AVATAR_ERROR_SVG}<span>${escapeHtml(msg)} — click to retry</span>`;
+        return;
+      }
+    } catch {
+      btn.disabled = false;
+      btn.innerHTML = `${AVATAR_ERROR_SVG}<span>Network error — click to retry</span>`;
+      return;
+    }
+
+    // Replace the CTA with the banners container, then hydrate both tiles.
+    const banners = document.createElement("div");
+    banners.className = "token-banners";
+    banners.innerHTML = urls.map(({ theme }) => `
+      <div class="token-banner" data-theme="${theme}" title="Click to copy ${theme} banner">
+        <img alt="" referrerpolicy="no-referrer" />
+        <div class="avatar-overlay">${AVATAR_COPY_SVG}</div>
+        <button class="banner-download" type="button" title="Download ${theme} banner as PNG" aria-label="Download ${theme} banner as PNG">
+          ${BANNER_DOWNLOAD_SVG}
+        </button>
+      </div>
+    `).join("");
+    slot.replaceWith(banners);
+
+    banners.querySelectorAll(".token-banner").forEach(el => {
+      const theme = el.dataset.theme;
+      // Reuse the same cacheBuster as the probe so the <img>, copy, and
+      // download all hit the exact same cached response within one click.
+      const url = `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${cacheBuster}`;
+      const img = el.querySelector("img");
+      img.onload  = () => img.classList.add("loaded");
+      img.onerror = () => {
+        el.remove();
+        if (!banners.querySelector(".token-banner")) banners.remove();
+      };
+      img.src = url;
+      el.addEventListener("click", () => copyBannerToClipboard(url, el));
+
+      const dlBtn = el.querySelector(".banner-download");
+      dlBtn.addEventListener("click", e => {
+        // Don't let the click bubble into the tile's copy-to-clipboard.
+        e.stopPropagation();
+        downloadBannerPng(url, `${symbol}-${theme}-banner.png`, dlBtn);
+      });
+    });
+  }
+
+  // Save a same-origin PNG to disk via a synthetic <a download> click.
+  // Works against /api/render-banner directly (no canvas re-encode needed
+  // because the backend already serves real PNG bytes), and gives visual
+  // feedback by flashing the download button green on success.
+  async function downloadBannerPng(url, filename, btnEl) {
+    try {
+      const r = await fetch(url, { cache: "force-cache" });
+      if (!r.ok) throw new Error(`render ${r.status}`);
+      const blob = await r.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename.replace(/[^A-Za-z0-9._-]+/g, "_");
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Give the browser a tick to start the download before revoking.
+      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+
+      if (btnEl) {
+        const prev = btnEl.innerHTML;
+        btnEl.classList.add("downloaded");
+        btnEl.innerHTML = AVATAR_CHECK_SVG;
+        setTimeout(() => {
+          btnEl.classList.remove("downloaded");
+          btnEl.innerHTML = prev;
+        }, 1500);
+      }
+    } catch {
+      if (btnEl) {
+        const prev = btnEl.innerHTML;
+        btnEl.innerHTML = AVATAR_ERROR_SVG;
+        setTimeout(() => { btnEl.innerHTML = prev; }, 1500);
+      }
+    }
   }
 
   // Single source of truth for copy actions. Buttons carry the literal value

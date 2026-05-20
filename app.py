@@ -2,10 +2,12 @@ from flask import Flask, request, jsonify, send_from_directory, Response
 from flask_cors import CORS
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
+from io import BytesIO
 import requests
 import re
 import os
 import urllib3
+from PIL import Image, ImageDraw, ImageFont
 
 # Suppress the per-request InsecureRequestWarning that the /api/proxy-image
 # endpoint would otherwise emit. The endpoint deliberately runs with
@@ -39,6 +41,68 @@ PROXY_IMAGE_HOSTS = {
 # Cap the bytes we'll stream back through the proxy. Generous for token
 # logos, well under what a malicious actor could use to DoS the operator.
 PROXY_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+
+# Banner generation constants. Templates are 1005x156 RGBA PNGs with the
+# Fartcoin "F" baked into the coin spot; we overlay a circular-masked token
+# logo on top of that area. Tweak BANNER_LOGO_RECT if alignment drifts.
+BANNERS_DIR = os.path.join("static", "banners")
+BANNER_PATHS = {
+    "light": os.path.join(BANNERS_DIR, "light.png"),
+    "dark":  os.path.join(BANNERS_DIR, "dark.png"),
+}
+# (x, y, width, height) in template pixel space. Mask is a circle inscribed
+# in this rect. Tuned against the 1005x156 "Trending on DEX" template — the
+# coin face occupies a ~108x108 px disc centred at (78, 78) on the left
+# edge, so this rect inscribes a circle that exactly fills it.
+BANNER_LOGO_RECT = (24, 24, 108, 108)
+
+# All banner outputs MUST be the template's native size. The frontend's
+# .token-banner tiles bake in `aspect-ratio: 1005 / 156` and the
+# downloadable PNG is meant to drop straight into Figma/Notion — any
+# silent resize would break both. The pipeline below is in-place
+# (alpha_composite + draw.rectangle + draw.text), but we assert this
+# explicitly before serving so a future regression fails loud.
+BANNER_OUTPUT_SIZE = (1005, 156)
+
+# Headline text replacement: the template has "FARTCOIN: Trending on DEX"
+# baked in across x=165..655, y=39..69. The ticker ("FARTCOIN:") is in
+# black/white depending on theme; the suffix ("Trending on DEX") is in a
+# theme-specific green. We erase the whole strip and redraw both pieces
+# so the gap between the ticker and the green suffix is always exactly
+# one space — otherwise short tickers like "BTC:" leave a big visual
+# hole before the green text.
+#
+# BANNER_HEADLINE_RECT is the erase area; padded by a couple of px on
+# every side so anti-aliased edges of the old text don't leak through.
+BANNER_HEADLINE_RECT = (163, 35, 660, 71)  # (x0, y0, x1, y1)
+BANNER_HEADLINE_ORIGIN = (165, 38)           # top-left where text starts
+BANNER_HEADLINE_MAX_WIDTH = BANNER_HEADLINE_RECT[2] - BANNER_HEADLINE_ORIGIN[0]
+BANNER_HEADLINE_SUFFIX = "Trending on DEX"
+BANNER_HEADLINE_BG = {
+    # Sampled directly above and below the existing text band.
+    "light": (248, 248, 248, 255),
+    "dark":  (31, 31, 31, 255),
+}
+BANNER_HEADLINE_FG = {
+    "light": (22, 22, 22, 255),
+    "dark":  (255, 255, 255, 255),
+}
+# Sampled from the core (non-AA) green pixels of the original text.
+BANNER_HEADLINE_GREEN = {
+    "light": (16, 207, 132, 255),
+    "dark":  (3, 233, 150, 255),
+}
+# Tried in order; first one that opens wins. The macOS path is canonical
+# for the operator laptop this tool ships on; the Linux/Windows fallbacks
+# keep the renderer working if you copy the repo to another machine.
+BANNER_HEADLINE_FONT_CANDIDATES = (
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+)
+BANNER_HEADLINE_MAX_PT = 32   # matches the original "FARTCOIN:" cap-height
+BANNER_HEADLINE_MIN_PT = 18   # below this the text starts looking off-style
 
 # The audit-log endpoint stores each change inside a stringified `difference`
 # field shaped like:
@@ -126,6 +190,69 @@ def fetch_token_state(token_id: str, cookies: dict):
             return state
 
     return None
+
+def fetch_dexscreener_token_info(address: str):
+    """Server-side DEX Screener lookup returning `(logo_url, symbol)`.
+
+    Walks the response's `pairs` and returns the first one whose
+    `baseToken.address` matches (case-insensitive) and has a non-empty
+    `info.imageUrl`. The `symbol` comes from the same matched pair's
+    `baseToken.symbol` and is used as a fallback when the caller doesn't
+    pass an explicit `symbol` query param to /api/render-banner.
+
+    Returns `(None, None)` on any failure (network error, non-200, bad
+    JSON, no matching pair, no logo).
+
+    verify=False rationale matches `/api/proxy-image` (corp SSL proxies).
+    """
+    try:
+        r = requests.get(
+            f"https://api.dexscreener.com/latest/dex/tokens/{address}",
+            timeout=10, verify=False,
+        )
+    except requests.exceptions.RequestException:
+        return None, None
+
+    if r.status_code != 200:
+        return None, None
+
+    try:
+        data = r.json() or {}
+    except ValueError:
+        return None, None
+
+    for p in (data.get("pairs") or []):
+        base = (p.get("baseToken") or {})
+        if (base.get("address") or "").lower() != address.lower():
+            continue
+        url = (p.get("info") or {}).get("imageUrl")
+        if not url:
+            continue
+        return url, (base.get("symbol") or None)
+    return None, None
+
+
+# Backwards-compatible thin wrapper. Kept because earlier code (and any
+# external scripts) only need the URL.
+def fetch_dexscreener_logo_url(address: str):
+    url, _ = fetch_dexscreener_token_info(address)
+    return url
+
+
+def _load_banner_headline_font(size: int):
+    """Pick the first usable bold sans-serif font for the banner headline.
+
+    Returns a PIL ImageFont. Falls back to PIL's pixelated default if
+    none of the candidate truetype files exist — better than crashing,
+    even though the result won't match the original "FARTCOIN:" style.
+    """
+    for path in BANNER_HEADLINE_FONT_CANDIDATES:
+        try:
+            return ImageFont.truetype(path, size)
+        except (OSError, IOError):
+            continue
+    return ImageFont.load_default()
+
 
 def lookup_single_token(token_address: str, cookies: dict):
     """Resolve a single token address.
@@ -310,6 +437,157 @@ def proxy_image():
             # A short cache makes repeated copy clicks instant without
             # storing third-party images persistently.
             "Cache-Control": "private, max-age=600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.route("/api/render-banner")
+def render_banner():
+    """Composite a token's DEX Screener logo onto a banner template and
+    replace the baked-in "FARTCOIN:" ticker with the searched token's
+    ticker.
+
+    Query params:
+      - theme:   "light" | "dark"
+      - address: token contract address (passed straight to DEX Screener)
+      - symbol:  (optional) ticker to draw, e.g. "PEPE". When omitted we
+                 fall back to the symbol DEX Screener reports for the
+                 matched pair. Always uppercased and trimmed to a sane
+                 length before being drawn.
+
+    The response is a PNG with a circular-masked, supersampled logo
+    overlaid at BANNER_LOGO_RECT and the new ticker text drawn at
+    BANNER_TICKER_ORIGIN. Tokens with no DEX Screener logo produce a
+    404 so the frontend can silently hide the banner tile.
+    """
+    theme   = (request.args.get("theme") or "").strip().lower()
+    address = (request.args.get("address") or "").strip()
+    symbol_override = (request.args.get("symbol") or "").strip()
+    if theme not in BANNER_PATHS:
+        return jsonify({"error": "theme must be 'light' or 'dark'"}), 400
+    if not address:
+        return jsonify({"error": "address required"}), 400
+
+    logo_url, ds_symbol = fetch_dexscreener_token_info(address)
+    if not logo_url:
+        return jsonify({"error": "no DEX Screener logo found for this token"}), 404
+
+    try:
+        logo_resp = requests.get(logo_url, timeout=10, verify=False, stream=True)
+    except requests.exceptions.RequestException as e:
+        return jsonify({"error": f"logo fetch error: {e}"}), 502
+
+    if logo_resp.status_code != 200:
+        return jsonify({"error": f"logo upstream {logo_resp.status_code}"}), 502
+
+    logo_bytes = logo_resp.raw.read(PROXY_IMAGE_MAX_BYTES + 1, decode_content=True)
+    if len(logo_bytes) > PROXY_IMAGE_MAX_BYTES:
+        return jsonify({"error": "logo too large"}), 413
+
+    try:
+        template = Image.open(BANNER_PATHS[theme]).convert("RGBA")
+        logo     = Image.open(BytesIO(logo_bytes)).convert("RGBA")
+    except (FileNotFoundError, OSError) as e:
+        return jsonify({"error": f"image decode error: {e}"}), 500
+
+    # --- Logo composite -------------------------------------------------
+    x, y, w, h = BANNER_LOGO_RECT
+    # Supersample 4x so the circular mask edge anti-aliases cleanly when
+    # we downsample back to the destination size with LANCZOS.
+    SS = 4
+    big  = logo.resize((w * SS, h * SS), Image.LANCZOS)
+    mask = Image.new("L", (w * SS, h * SS), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, w * SS, h * SS), fill=255)
+    big.putalpha(mask)
+    circular = big.resize((w, h), Image.LANCZOS)
+
+    template.alpha_composite(circular, dest=(x, y))
+
+    # --- Headline text replacement --------------------------------------
+    # We always repaint the full "FARTCOIN: Trending on DEX" strip and
+    # redraw "{TICKER}: Trending on DEX" together. Drawing both pieces in
+    # one pass keeps the inter-word gap exactly one space wide regardless
+    # of the new ticker length — otherwise a short ticker like "BTC:"
+    # leaves a visible hole where "FARTCOIN" used to be.
+    raw_symbol = symbol_override or ds_symbol or ""
+    # Sanitise to printable ASCII and cap length so a hostile/oddball
+    # value can't blow out the text region or sneak control codes into
+    # the output. Always uppercased.
+    safe_symbol = re.sub(r"[^A-Za-z0-9._\-]", "", raw_symbol)[:16].upper()
+
+    draw = ImageDraw.Draw(template)
+    # Repaint the old headline footprint with the flat background colour
+    # (band verified uniform via pixel sampling — fill is invisible).
+    draw.rectangle(BANNER_HEADLINE_RECT, fill=BANNER_HEADLINE_BG[theme])
+
+    if safe_symbol:
+        ticker = f"{safe_symbol}: "
+        suffix = BANNER_HEADLINE_SUFFIX
+
+        # Pick the largest font size (down to MIN_PT) that still fits the
+        # combined "TICKER: Trending on DEX" inside the headline slot.
+        # Both pieces are drawn at the same size so they sit on the same
+        # baseline; only the ticker length drives the shrink.
+        chosen_font = None
+        for pt in range(BANNER_HEADLINE_MAX_PT, BANNER_HEADLINE_MIN_PT - 1, -1):
+            f = _load_banner_headline_font(pt)
+            total_w = draw.textlength(ticker + suffix, font=f)
+            if total_w <= BANNER_HEADLINE_MAX_WIDTH:
+                chosen_font = f
+                break
+        if chosen_font is None:
+            # Even at MIN_PT the combined string overflows. Shrink the
+            # ticker with an ellipsis until the whole headline fits.
+            chosen_font = _load_banner_headline_font(BANNER_HEADLINE_MIN_PT)
+            while len(ticker) > 3 and draw.textlength(ticker + suffix, font=chosen_font) > BANNER_HEADLINE_MAX_WIDTH:
+                ticker = ticker[:-3] + ": "
+            ticker = ticker[:-2] + "…: "
+
+        x0, y0 = BANNER_HEADLINE_ORIGIN
+        draw.text((x0, y0), ticker, fill=BANNER_HEADLINE_FG[theme], font=chosen_font)
+        # Position the green suffix immediately after the ticker (the
+        # trailing space inside `ticker` gives the natural single-space
+        # gap that matches the original layout).
+        ticker_w = draw.textlength(ticker, font=chosen_font)
+        draw.text((x0 + ticker_w, y0), suffix, fill=BANNER_HEADLINE_GREEN[theme], font=chosen_font)
+    else:
+        # No symbol resolved — preserve the original look by redrawing
+        # both pieces in their canonical positions at the default size.
+        f = _load_banner_headline_font(BANNER_HEADLINE_MAX_PT)
+        x0, y0 = BANNER_HEADLINE_ORIGIN
+        draw.text((x0, y0), "FARTCOIN: ", fill=BANNER_HEADLINE_FG[theme], font=f)
+        ticker_w = draw.textlength("FARTCOIN: ", font=f)
+        draw.text((x0 + ticker_w, y0), BANNER_HEADLINE_SUFFIX,
+                  fill=BANNER_HEADLINE_GREEN[theme], font=f)
+
+    # Invariant: the headline redraw and logo composite are both in-place
+    # mutations, so the canvas must still be at the template's native size.
+    # If this ever fires, something added a resize step above and the
+    # downloaded PNG would no longer slot into the templates the design
+    # team built around.
+    if template.size != BANNER_OUTPUT_SIZE:
+        return jsonify({
+            "error": f"banner size drift: got {template.size}, expected {BANNER_OUTPUT_SIZE}",
+        }), 500
+
+    out = BytesIO()
+    template.save(out, format="PNG", optimize=True)
+    # `no-store` instead of a long max-age: a single Pillow composite takes
+    # ~20-50ms once the DEX Screener logo is in OS-level cache, but a stale
+    # browser cache here is far more painful — the operator iterates on the
+    # template / coords / ticker rendering and absolutely needs the next
+    # Generate-banners click to show the latest output, not whatever the
+    # browser stashed minutes ago. The frontend also appends a `t=` cache
+    # buster as a belt-and-braces guarantee.
+    return Response(
+        out.getvalue(),
+        status=200,
+        headers={
+            "Content-Type": "image/png",
+            "Cache-Control": "no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
             "X-Content-Type-Options": "nosniff",
         },
     )
