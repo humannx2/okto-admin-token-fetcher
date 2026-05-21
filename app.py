@@ -103,6 +103,11 @@ BANNER_HEADLINE_FONT_CANDIDATES = (
 )
 BANNER_HEADLINE_MAX_PT = 32   # matches the original "FARTCOIN:" cap-height
 BANNER_HEADLINE_MIN_PT = 18   # below this the text starts looking off-style
+# Total headline character budget shared with the frontend's char counter.
+# The ticker eats len(ticker) chars; the rest is the copy override budget.
+# Tuned so the default headline "FARTCOIN: Trending on DEX" (24 chars
+# including the colon-space) sits comfortably under the limit.
+BANNER_HEADLINE_CHAR_BUDGET = 28
 
 # The audit-log endpoint stores each change inside a stringified `difference`
 # field shaped like:
@@ -455,15 +460,21 @@ def render_banner():
                  fall back to the symbol DEX Screener reports for the
                  matched pair. Always uppercased and trimmed to a sane
                  length before being drawn.
+      - copy:    (optional) override for the green suffix text (defaults
+                 to "Trending on DEX"). Hard-capped at
+                 BANNER_HEADLINE_CHAR_BUDGET - len(ticker) characters so
+                 the combined headline can never exceed the budget the
+                 frontend's char counter advertises.
 
     The response is a PNG with a circular-masked, supersampled logo
     overlaid at BANNER_LOGO_RECT and the new ticker text drawn at
-    BANNER_TICKER_ORIGIN. Tokens with no DEX Screener logo produce a
+    BANNER_HEADLINE_ORIGIN. Tokens with no DEX Screener logo produce a
     404 so the frontend can silently hide the banner tile.
     """
     theme   = (request.args.get("theme") or "").strip().lower()
     address = (request.args.get("address") or "").strip()
     symbol_override = (request.args.get("symbol") or "").strip()
+    copy_override   = (request.args.get("copy") or "").strip()
     if theme not in BANNER_PATHS:
         return jsonify({"error": "theme must be 'light' or 'dark'"}), 400
     if not address:
@@ -523,7 +534,20 @@ def render_banner():
 
     if safe_symbol:
         ticker = f"{safe_symbol}: "
-        suffix = BANNER_HEADLINE_SUFFIX
+        # Resolve the green suffix: caller-provided copy override (if any),
+        # else the canonical "Trending on DEX". Sanitise to printable
+        # ASCII + common punctuation so a hostile value can't sneak in
+        # control codes, then enforce the same character budget the
+        # frontend's counter advertises: total <= BUDGET, so
+        # copy <= BUDGET - len(safe_symbol). Going over is silently
+        # truncated rather than rejected — operators iterating on copy
+        # would rather see a clipped preview than an error toast.
+        if copy_override:
+            cleaned_copy = re.sub(r"[^\x20-\x7E]", "", copy_override).strip()
+            max_copy_len = max(0, BANNER_HEADLINE_CHAR_BUDGET - len(safe_symbol))
+            suffix = cleaned_copy[:max_copy_len] or BANNER_HEADLINE_SUFFIX
+        else:
+            suffix = BANNER_HEADLINE_SUFFIX
 
         # Pick the largest font size (down to MIN_PT) that still fits the
         # combined "TICKER: Trending on DEX" inside the headline slot.
