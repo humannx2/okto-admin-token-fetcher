@@ -28,6 +28,8 @@ made on that user's behalf.
 - [Token state resolution](#token-state-resolution)
 - [Bulk lookup design](#bulk-lookup-design)
 - [Image upload design](#image-upload-design)
+- [Token enrichment (DEX Screener logo, deeplink, image copy)](#token-enrichment-dex-screener-logo-deeplink-image-copy)
+- [Banner generator](#banner-generator)
 - [HTTP API reference](#http-api-reference)
 - [Frontend module map](#frontend-module-map)
 - [Configuration](#configuration)
@@ -49,9 +51,21 @@ pip install -r requirements.txt
 python3 app.py
 ```
 
-The Flask dev server boots on `http://127.0.0.1:5050`. Open it in a browser,
-paste your `okto-admin` cookie into the sidebar, and use **Token Lookup**,
-**Bulk Operations**, or **Image Upload**.
+The Flask dev server boots on `http://127.0.0.1:5050` (loopback only —
+the server is not reachable from other devices on the LAN). Open it in a
+browser, paste your `okto-admin` cookie into the sidebar (the textarea
+collapses into a compact pill once the value looks valid), and use
+**Token Lookup**, **Bulk Operations**, or **Image Upload**.
+
+The Token Lookup card additionally fetches the token's DEX Screener logo
+(click to copy the PNG to the clipboard), surfaces a click-to-copy
+CoinDCX Go deeplink, and offers a **Generate banners** CTA that produces
+ready-to-use light + dark "Trending on DEX" banners with the token's
+logo and an optional custom marketing copy — see the
+[Banner generator](#banner-generator) section.
+
+Dependencies include [Pillow](https://python-pillow.org/) (used by the
+banner renderer); `pip install -r requirements.txt` picks it up.
 
 To fetch the cookie:
 1. Open `https://okto-admin.okto.tech` and log in normally.
@@ -68,11 +82,14 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 
 ```
 .
-├── app.py                  # Flask backend: wraps Okto admin API
-├── okto_token_lookup.py    # Standalone CLI variant (single lookup, no Flask)
-├── requirements.txt        # flask, flask-cors, requests
+├── app.py                       # Flask backend: wraps Okto admin API + banner renderer
+├── okto_token_lookup.py         # Standalone CLI variant (single lookup, no Flask)
+├── requirements.txt             # flask, flask-cors, requests, Pillow
 ├── static/
-│   └── index.html          # Single-file frontend (HTML + CSS + JS, ~1.4k lines)
+│   ├── index.html               # Single-file frontend (HTML + CSS + JS, ~2.7k lines)
+│   └── banners/
+│       ├── light.png            # 1005x156 "Trending on DEX" template (light variant)
+│       └── dark.png             # 1005x156 "Trending on DEX" template (dark variant)
 └── README.md
 ```
 
@@ -144,14 +161,18 @@ Three logical layers:
   (cookie input, navigation, recent lookups) and four panels: Token Lookup,
   Bulk Operations, Image Upload, Export (placeholder). UI state is in-memory
   except Recent Lookups, which is mirrored to `localStorage`.
-- **BFF / adapter** — `app.py`. Exposes four endpoints (`/`,
-  `/api/lookup-token`, `/api/bulk-lookup-tokens`, `/api/upload-token-image`)
-  and contains the normalization, concurrency, and CSRF-bootstrap logic.
-- **Upstream** — `https://okto-admin.okto.tech`. Four endpoints are
-  consumed: list (token search), getLogsForRecord (state-from-audit-log),
-  v1/auth/csrf-token (CSRF bootstrap for image upload), and
-  pages/OnBoard?type=image-upload (the multipart asset upload, which writes
-  to `images.okto.tech`).
+- **BFF / adapter** — `app.py`. Exposes six endpoints today:
+  - Read: `GET /`, `GET /api/proxy-image`, `GET /api/render-banner`
+  - Write: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`,
+    `POST /api/upload-token-image`
+- **Upstream** — two external surfaces:
+  - `https://okto-admin.okto.tech` — list (token search),
+    getLogsForRecord (state-from-audit-log), v1/auth/csrf-token (CSRF
+    bootstrap for image upload), pages/OnBoard?type=image-upload (the
+    multipart asset upload, which writes to `images.okto.tech`).
+  - `https://api.dexscreener.com` + `https://cdn.dexscreener.com` —
+    optional, used only for the in-card token logo, the clipboard
+    image-copy proxy, and the Banner Generator. No auth, no cookies.
 
 ---
 
@@ -531,6 +552,212 @@ a fallback so the contract holds even if the response format changes.
 
 ---
 
+## Token enrichment (DEX Screener logo, deeplink, image copy)
+
+Beyond the raw Okto fields, each rendered token card now layers three
+extras sourced or derived on the frontend after the lookup returns:
+
+### 1. DEX Screener logo swap
+
+A non-blocking `fetchTokenLogo(address)` runs after the card renders,
+calls `https://api.dexscreener.com/latest/dex/tokens/<addr>`, and walks
+the response's `pairs[]` for the first `info.imageUrl` whose
+`baseToken.address` matches (case-insensitively).
+
+- Results are cached in a module-level `Map` (`DEXSCREENER_LOGO_CACHE`)
+  so repeat lookups inside a session are free.
+- On success the gradient+letters avatar is replaced with an `<img>`
+  using `referrerpolicy="no-referrer"` and a `loaded` class fade-in.
+- On failure (no pair, no logo, network error) the text avatar stays —
+  the swap is silent.
+
+### 2. Click-to-copy avatar (image bytes, not URL)
+
+Clicking the swapped avatar puts the actual PNG bytes on the clipboard
+so it pastes as an image into Figma / Notion / Slack — not as a URL
+string. This required three pieces of plumbing:
+
+1. **`/api/proxy-image` (server-side fetch).** DEX Screener's CDN does
+   not send `Access-Control-Allow-Origin: *` on raw image responses, so
+   a direct cross-origin `fetch().blob()` from the browser is blocked.
+   The proxy fetches it server-side and re-emits it as same-origin.
+   Hardened with:
+   - `PROXY_IMAGE_HOSTS` allowlist
+     (`cdn.dexscreener.com`, `dd.dexscreener.com`).
+   - HTTP / HTTPS schemes only.
+   - `PROXY_IMAGE_MAX_BYTES = 5 MB` hard cap (returns 413 above).
+   - Content-Type must start with `image/`.
+   - `verify=False` on the upstream `requests.get` because corp
+     SSL-intercepting proxies break strict cert verification; the host
+     allowlist makes this acceptable (see the comment block in
+     `proxy_image()`).
+2. **`blobToPng(blob)` (canvas re-encode).** DEX Screener often returns
+   JPEG even when asked for `format=png`. Chrome's `ClipboardItem`
+   rejects MIME/byte mismatches, so the frontend draws the fetched
+   image into a `<canvas>` and re-exports it as a real
+   `image/png` blob.
+3. **`Promise<Blob>` ClipboardItem.** Chrome enforces a strict
+   user-gesture window around `navigator.clipboard.write`. Awaiting
+   the fetch before constructing the `ClipboardItem` risks tripping
+   that check, so we pass the unresolved promise straight into the
+   `ClipboardItem` constructor — keeping the call synchronous inside
+   the click handler.
+
+The avatar overlay flashes a sage checkmark on success and a red X on
+hard failure (e.g. clipboard API unavailable). Hard failures fall back
+to copying the image URL as text.
+
+### 3. CoinDCX Go deeplink
+
+When the Okto record has a `token_id`, the card renders a "Deeplink"
+field with:
+
+```
+dcxgo://go.coindcx.com/defi_trade_buy_bs?target=web3&tokenId=<token_id>
+```
+
+The deeplink text is rendered via a CSS `::before` pseudo-element on a
+`.deeplink-val` span that carries the URL in a `data-deeplink`
+attribute. The visible text comes from `content: attr(data-deeplink)`,
+which (a) cannot be selected with the mouse and (b) is invisible to
+the browser's find-in-page search in Chrome / Safari / Firefox — the
+field is for click-to-copy, not for reading. The real URL still lives
+on the `data-` attribute and is consumed by the same delegated
+`.copy-btn[data-copy]` handler used elsewhere.
+
+---
+
+## Banner generator
+
+The Token Lookup card grows an optional **Generate banners** CTA at the
+bottom. Clicking it produces a paired light/dark PNG banner with the
+token's DEX Screener logo composited onto a standard "Trending on DEX"
+template, the ticker text swapped in, and optionally a custom marketing
+copy in place of "Trending on DEX". Each rendered tile is click-to-copy
+(image bytes to clipboard) with a corner button that downloads the PNG.
+
+### Pipeline
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SPA as Token card
+    participant BE as Flask /api/render-banner
+    participant DS as api.dexscreener.com
+    participant CDN as cdn.dexscreener.com
+    participant PIL as Pillow compositor
+
+    SPA->>BE: GET /api/render-banner?theme=light<br/>&address=<addr>&symbol=<TICKER>&copy=<optional>
+    BE->>DS: GET /latest/dex/tokens/<addr>
+    DS-->>BE: { pairs: [{ baseToken, info.imageUrl, ... }] }
+    BE->>CDN: GET imageUrl  (verify=False)
+    CDN-->>BE: PNG / JPEG bytes
+    BE->>PIL: open template (static/banners/<theme>.png)<br/>+ supersample 4x + circular mask<br/>+ alpha_composite logo onto BANNER_LOGO_RECT
+    BE->>PIL: rectangle-fill BANNER_HEADLINE_RECT<br/>+ draw "<TICKER>: <COPY>"<br/>(ticker fg, copy in theme-green)
+    PIL-->>BE: 1005x156 RGBA composite
+    BE-->>SPA: Content-Type: image/png<br/>Cache-Control: no-store
+    SPA->>SPA: <img src=...> + click-to-copy + download
+```
+
+### Template asset contract
+
+Templates are pre-designed 1005x156 RGBA PNGs that ship in
+`static/banners/{light,dark}.png`. They contain the iPhone illustration,
+the "FARTCOIN" coin face, the "FARTCOIN: Trending on DEX" headline, the
+"Save ~80% on fees using Quick Trade" subline, the "Highly traded on
+DEX" badge, and the blue "Trade" pill — all baked into the PNG. The
+renderer only ever modifies two regions:
+
+- **`BANNER_LOGO_RECT = (24, 24, 108, 108)`** — the coin face. A
+  circular mask is inscribed in this rect and the logo composited on top
+  at 4x supersample + LANCZOS downsample for clean anti-aliased edges.
+- **`BANNER_HEADLINE_RECT = (163, 35, 660, 71)`** — the headline strip.
+  The whole strip is repainted with the surrounding background colour
+  (sampled and stored in `BANNER_HEADLINE_BG`) and `"<TICKER>: <COPY>"`
+  is drawn in one pass — `<TICKER>:` in the theme's foreground colour
+  followed by `<COPY>` in the theme's green
+  (`BANNER_HEADLINE_GREEN`).
+
+The fonts used for the ticker + copy are bold sans (Arial Bold on
+macOS, with Helvetica / DejaVu Sans / Windows Arial Bold fallbacks).
+The renderer picks the largest point size in
+`[BANNER_HEADLINE_MIN_PT, BANNER_HEADLINE_MAX_PT]` that fits the
+combined `"<TICKER>: <COPY>"` width inside the headline slot, and
+ellipsis-truncates the ticker as a last resort. The green suffix is
+positioned immediately after the ticker via `draw.textlength()`, so the
+inter-word gap is always exactly one space wide regardless of ticker
+length.
+
+### Character budget
+
+A shared 28-character budget governs the headline:
+
+```
+BANNER_HEADLINE_CHAR_BUDGET = 28
+copy_max_chars = BUDGET - len(ticker)
+```
+
+The frontend reflects this in the **Banner copy (optional)** input's
+`maxlength` and live `N / max` counter; the backend re-enforces it by
+silently truncating anything over the limit (operators iterating on
+wording would rather see a clipped preview than an error toast). When
+no copy is provided the renderer falls through to the canonical
+`BANNER_HEADLINE_SUFFIX = "Trending on DEX"`.
+
+### Dimension invariant
+
+All three pixel operations (`alpha_composite`, `rectangle`, `text`) are
+in-place mutations on the loaded template, so the canvas never resizes.
+An explicit assertion before serving makes that contract loud:
+
+```python
+if template.size != BANNER_OUTPUT_SIZE:  # (1005, 156)
+    return jsonify({"error": "banner size drift: ..."}), 500
+```
+
+The frontend tiles set `aspect-ratio: 1005 / 156`, so any silent resize
+would also visibly break layout.
+
+### Caching
+
+The endpoint deliberately sends `Cache-Control: no-store, must-revalidate`
+(plus `Pragma: no-cache`, `Expires: 0`). Renders are cheap (~50 ms once
+the DEX Screener logo is in OS-level cache) and a stale browser cache
+during template / copy iteration is far more painful than re-rendering.
+The frontend also appends a `&t=<Date.now()>` cache buster on every
+"Generate banners" click as a belt-and-braces guarantee — the same `t=`
+is reused across the probe, `<img>` hydration, copy, and download
+fetches within a single click so they all share one server render.
+
+### Frontend wiring
+
+Each token card renders a `.banner-generate` slot with:
+
+- A `.banner-copy-row` containing the optional copy input and live
+  `N / max` counter (turns red if `maxlength` is bypassed somehow).
+- The full-width dashed "Generate banners (light + dark)" CTA.
+
+On click, `generateBanners(address, symbol, copy, slot, btn)`:
+
+1. Disables the button and shows a spinner.
+2. Probes the first banner URL — on 404 (no DEX Screener logo) or
+   non-200, restores the button with an inline retry message.
+3. Replaces the slot with a `.token-banners` container holding two
+   `.token-banner` tiles (one per theme).
+4. Wires each tile:
+   - `<img>` hydration with silent `el.remove()` on `img.onerror`.
+   - Tile click → `copyBannerToClipboard(url, el)` (re-uses the
+     `blobToPng` round-trip; same-origin so it skips `/api/proxy-image`).
+   - Hover-revealed corner button → `downloadBannerPng(url, name)`
+     which streams the PNG into an `<a download>` named
+     `<SYMBOL>-<theme>-banner.png`.
+
+Failure modes per tile are isolated: a failed light render removes only
+the light tile and leaves dark intact; if both fail the container is
+removed entirely so the card doesn't keep an empty bottom padding.
+
+---
+
 ## HTTP API reference
 
 All endpoints are JSON over HTTP. Errors come back as
@@ -633,6 +860,53 @@ Per-theme failures inside a 200 response surface as
 `{ ok: false, error: "...", status: <upstream-code> }` for that theme; the
 other theme's row still reports its own outcome independently.
 
+### `GET /api/proxy-image`
+
+Same-origin proxy for a small allowlist of image CDNs. Backs the
+click-to-copy avatar so the browser can `fetch().blob()` a DEX Screener
+image without tripping CORS.
+
+Query params:
+
+| Param | Type | Notes |
+|-------|------|-------|
+| `url` | string | Required. Must be `http(s)://`. Hostname must be in `PROXY_IMAGE_HOSTS` (`cdn.dexscreener.com`, `dd.dexscreener.com`). |
+
+Response: streams up to `PROXY_IMAGE_MAX_BYTES` (5 MB) of the upstream
+body with the original `Content-Type` (must start with `image/`), plus
+`Cache-Control: private, max-age=600` and `X-Content-Type-Options: nosniff`.
+
+Errors: `400` (missing / invalid URL or unsupported scheme), `403`
+(host not in allowlist), `413` (body exceeds the 5 MB cap), `415`
+(upstream returned non-image), `502` (upstream network error), or the
+upstream status passed through.
+
+### `GET /api/render-banner`
+
+Composite a DEX Screener token logo + custom ticker + custom copy onto
+one of the standard 1005x156 banner templates. Returns a PNG image.
+
+Query params:
+
+| Param | Type | Notes |
+|-------|------|-------|
+| `theme`   | string | Required. `"light"` or `"dark"`. |
+| `address` | string | Required. Token contract address (passed straight to DEX Screener). |
+| `symbol`  | string | Optional ticker override. Letters / digits / `._-`, capped at 16 chars, uppercased. Falls back to the DEX Screener-reported `baseToken.symbol`. |
+| `copy`    | string | Optional override for the green suffix text (defaults to `"Trending on DEX"`). Sanitised to printable ASCII and silently truncated to `28 - len(ticker)` chars. |
+| `t`       | string | Ignored by the backend; the frontend uses it as a per-click cache buster. |
+
+200 OK: `image/png` (always exactly 1005x156 RGBA).
+
+Errors: `400` (invalid theme or missing address), `404` (no DEX Screener
+logo for this token — frontend uses this signal to hide the banner
+tile), `413` (logo exceeds 5 MB), `500` (internal Pillow decode error
+or dimension drift), `502` (logo fetch error or non-200 from CDN).
+
+Response always carries `Cache-Control: no-store, must-revalidate` plus
+`Pragma: no-cache` / `Expires: 0` — banners are designed to always
+re-render so coord / template / copy iteration shows up immediately.
+
 ### `GET /`
 
 Serves `static/index.html`.
@@ -645,15 +919,17 @@ Serves `static/index.html`.
 
 | Section | Purpose | Approx. location |
 |--------|--------|-----------------|
-| `<style>` design tokens | CSS variables for colours, surfaces, etc. | top |
-| Sidebar | Cookie input + nav + Recent Lookups | `<aside>` block |
-| Token Lookup panel | Single-address form, token card | `#panel-token-lookup` |
+| `<style>` design tokens | CSS variables for the Cosmos-inspired cream/brick/sage palette + Instrument Serif / Inter / JetBrains Mono font stack | top |
+| Sidebar | Cookie input + auto-collapsing `cookie-pill` + nav (Token Lookup `v2.1`) + Recent Lookups | `<aside>` block |
+| Token Lookup panel | Single-address form, token card with avatar / deeplink / Generate banners CTA | `#panel-token-lookup` |
 | Bulk Operations panel | Textarea, file picker, results table, CSV/JSON download | `#panel-bulk` |
 | Image Upload panel | Base-name input, light + dark drop zones (side-by-side), results rows with Copy + Open | `#panel-image-upload` |
 | Export panel | Placeholder | `#panel-export` |
-| `<script>` Cookie wiring | `cookieInput` + status dot | top of script |
+| `<script>` Cookie wiring | `cookieInput`, `isCookieValid`, `collapseCookie`, `expandCookie`, `updateCookieStatus` | top of script |
 | `<script>` Navigation | `switchPanel(name, el)` (accepts element to avoid `event.currentTarget`) | mid script |
 | `<script>` Single lookup | `doLookup`, `renderResults`, `addHistory`, `renderHistory` | mid script |
+| `<script>` Token enrichment | `DEXSCREENER_LOGO_CACHE`, `fetchTokenLogo`, `blobToPng`, `copyImageToClipboard`, `flashAvatarFeedback` | mid script |
+| `<script>` Banner generator | `generateBanners`, `copyBannerToClipboard`, `downloadBannerPng`, `BANNER_DOWNLOAD_SVG` | mid script |
 | `<script>` Bulk lookup | `doBulkLookup`, `parseBulkAddresses`, `renderBulkResults`, file upload | bottom |
 | `<script>` Exports | `downloadBulkCsv`, `downloadBulkJson`, `downloadBlob`, `csvEscape` | bottom |
 | `<script>` Image upload | `validateImgBaseName`, `setImgFile`, `renderDropZone`, `wireDropZone`, `doImageUpload`, `renderImageResults` | bottom |
@@ -662,9 +938,17 @@ Conventions worth noting:
 
 - All user-controlled strings interpolated into HTML go through `escapeHtml` /
   `escapeAttr`. The two helpers are intentionally tiny and side-effect free.
+- **No `onclick=` attributes anywhere.** Every copy button carries the value
+  on a `data-copy` attribute and a single delegated `document` listener
+  reads it back. Earlier code had `onclick="copyText('${value}')"`, which
+  silently broke whenever `value` contained a quote — even with HTML
+  escaping, since `&#39;` decodes back to `'` before the JS parser sees it.
 - The Recent Lookups history dedupes by address and surfaces the resolved
   `name` (with `SYMBOL · short-address` as the muted subtitle) instead of
   just the truncated address. Click re-runs the lookup.
+- The session cookie textarea auto-collapses into a compact "Cookie set —
+  Edit / Clear" pill once a plausible value is pasted (length > 20). The
+  raw value never appears in the DOM once collapsed.
 - The bulk table flattens addresses-with-multiple-tokens into one row per
   token, and renders failed addresses as a single row with the upstream
   error pill.
@@ -677,19 +961,33 @@ All knobs live near the top of `app.py`:
 
 | Constant | Default | Meaning |
 |----------|---------|---------|
-| `BASE_URL` | `https://okto-admin.okto.tech` | Upstream root |
+| `BASE_URL` | `https://okto-admin.okto.tech` | Upstream root for the Okto admin API |
 | `MAX_BULK` | `200` | Hard cap on bulk addresses per request |
 | `BULK_WORKERS` | `5` | Concurrent upstream calls during bulk fan-out |
 | `IMAGE_TYPE_LIGHT` | `app_images/light_defi_sdk_dcx` | Multipart `image-type` value for light-theme uploads |
 | `IMAGE_TYPE_DARK` | `app_images/dark_defi_sdk_dcx` | Multipart `image-type` value for dark-theme uploads |
 | `MAX_IMAGE_BYTES` | `5 * 1024 * 1024` | Per-file size cap (5 MB) for image upload |
 | `BASE_NAME_RE` | `^[A-Za-z0-9._\-]{1,80}$` | Allowed characters / length for the shared base filename |
+| `PROXY_IMAGE_HOSTS` | `{"cdn.dexscreener.com", "dd.dexscreener.com"}` | Hostname allowlist for `/api/proxy-image` (SSRF guard) |
+| `PROXY_IMAGE_MAX_BYTES` | `5 * 1024 * 1024` | Streamed-body cap for `/api/proxy-image` and the banner logo fetch |
+| `BANNER_PATHS` | `{ light, dark }` | Paths to the 1005x156 RGBA banner templates |
+| `BANNER_OUTPUT_SIZE` | `(1005, 156)` | Asserted output canvas size; renderer 500s on drift |
+| `BANNER_LOGO_RECT` | `(24, 24, 108, 108)` | `(x, y, w, h)` where the circular-masked token logo is composited |
+| `BANNER_HEADLINE_RECT` | `(163, 35, 660, 71)` | Erase rect for the baked-in `"FARTCOIN: Trending on DEX"` headline |
+| `BANNER_HEADLINE_ORIGIN` | `(165, 38)` | Top-left where `"<TICKER>: <COPY>"` is drawn |
+| `BANNER_HEADLINE_SUFFIX` | `"Trending on DEX"` | Default green suffix when no `copy` param is provided |
+| `BANNER_HEADLINE_CHAR_BUDGET` | `28` | Total headline char budget; copy max = budget − len(ticker) |
+| `BANNER_HEADLINE_MAX_PT` / `MIN_PT` | `32` / `18` | Font-size auto-shrink bounds for the headline |
+| `BANNER_HEADLINE_FONT_CANDIDATES` | macOS Arial Bold, Helvetica, DejaVu Sans Bold, Windows Arial Bold | First candidate that opens wins; pixelated PIL default on miss |
 
 There is no `.env`. The session cookie is supplied per-request from the
 frontend; the server is stateless w.r.t. the user.
 
-The Flask dev server binds to `0.0.0.0:5050` with `debug=True` — fine for
-local use, do **not** expose this to a network you don't control.
+The Flask dev server binds to `127.0.0.1:5050` with `debug=True`. The
+loopback bind is intentional — the Werkzeug debugger is a remote code
+execution surface, and this tool is meant for local operator use only.
+Do **not** rebind to `0.0.0.0` or reverse-proxy this without first
+disabling `debug=True`.
 
 ---
 
@@ -725,6 +1023,24 @@ local use, do **not** expose this to a network you don't control.
 - **CSRF bootstrap is fetched on every upload request.** Cheap (one extra
   GET) but not cached. If you upload many pairs in quick succession, every
   request still does one CSRF round-trip first.
+- **Banner renders are not memoised.** The endpoint deliberately serves
+  `Cache-Control: no-store` so coord / template / copy iteration always
+  shows the latest output. Generating the same banner twice (e.g. light
+  then dark) does two DEX Screener fetches; in practice the API and the
+  CDN are both behind aggressive caches so this is ~50 ms per render.
+- **Banner ticker length cap.** The headline character budget is shared
+  between the ticker and the copy override (28 chars total). Tickers
+  longer than 16 chars are truncated server-side. Tickers around the cap
+  trigger the font auto-shrink (down to `BANNER_HEADLINE_MIN_PT = 18`),
+  and the copy override budget becomes `max(0, 28 − len(ticker))`.
+- **No DEX Screener logo, no banner.** Tokens missing from DEX Screener's
+  index produce a 404 from `/api/render-banner` and the frontend silently
+  hides the banner tile (or shows a "no DEX Screener logo for this token"
+  message on the Generate button).
+- **Banner templates are pre-built PNGs, not code-generated.** Updating
+  the iPhone illustration or "Trade" button means dropping a new
+  `static/banners/{light,dark}.png` into the repo and (if the coin or
+  headline moved) re-tuning `BANNER_LOGO_RECT` and `BANNER_HEADLINE_RECT`.
 
 ---
 
@@ -752,20 +1068,55 @@ Common follow-ups, with the right surfaces to touch:
 
 - **Session cookie handling.** The cookie is treated as a bearer token. The
   Flask process forwards it on the user's behalf to the Okto admin host and
-  never persists it. Don't deploy this with `debug=True` exposed to the
-  internet — the Werkzeug debugger is a remote code execution surface.
-- **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all) because
-  this tool is intended for `localhost` use. Lock it down if you ever
-  reverse-proxy this onto a real domain.
-- **Limited write surface.** Three of the four endpoints
-  (`/api/lookup-token`, `/api/bulk-lookup-tokens`, `GET /`) are read-only
-  relative to Okto. The fourth, `/api/upload-token-image`, is the only
-  write — it pushes files into the admin's image bucket
-  (`images.okto.tech`). It does **not** mutate any token, network, or user
-  record. The worst it can do upstream is overwrite a previously uploaded
-  image at the same `<base>.png` path under the hardcoded
-  `app_images/<theme>_defi_sdk_dcx` prefixes.
+  never persists it. The textarea also auto-collapses into a compact pill
+  once a plausible value is pasted so the value isn't visible in the DOM
+  during normal use.
+- **Loopback bind by default.** `app.run(host="127.0.0.1", debug=True)` —
+  the Werkzeug debugger remains a remote code execution surface, but the
+  loopback bind means it can only be reached from the operator's own
+  machine. Do **not** flip this back to `0.0.0.0` or reverse-proxy without
+  also disabling `debug`.
+- **No `onclick=` interpolation, no `innerHTML` of upstream strings.**
+  Every upstream-controlled string (`name`, `symbol`, `address`,
+  `token_id`, `network_*`, copy override, etc.) is run through
+  `escapeHtml` / `escapeAttr` before being inserted, and every copy
+  button uses a `data-copy` attribute with a single delegated `document`
+  listener instead of `onclick="copyText('${value}')"`. This closes the
+  earlier XSS surface where a token field containing a quote could break
+  out of the JS string literal.
+- **SSRF guards on `/api/proxy-image`.** The endpoint exists only so the
+  browser can read DEX Screener image bytes for the click-to-copy avatar
+  flow. It rejects everything that isn't:
+  - `http://` or `https://`
+  - hostname in `PROXY_IMAGE_HOSTS` (currently DEX Screener CDNs)
+  - body ≤ `PROXY_IMAGE_MAX_BYTES` (5 MB)
+  - `Content-Type: image/*`
+
+  `verify=False` is set on the upstream `requests.get` (and on the DEX
+  Screener calls inside the banner renderer) to keep things working
+  through corp SSL-intercepting proxies. Acceptable because the host
+  allowlist makes redirects to attacker-controlled servers impossible
+  and the response is only re-emitted as image bytes — never executed.
+  Re-enable strict verification by exporting `REQUESTS_CA_BUNDLE`
+  pointing at the corp root CA and flipping `verify=True` if you ever
+  ship this to a less hostile network.
+- **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all)
+  because this tool is intended for `localhost` use. Lock it down if you
+  ever reverse-proxy this onto a real domain.
+- **Limited write surface upstream.** Of the six endpoints, only
+  `/api/upload-token-image` writes to Okto — it pushes files into the
+  admin's image bucket (`images.okto.tech`). It does **not** mutate any
+  token, network, or user record. The worst it can do upstream is
+  overwrite a previously uploaded image at the same `<base>.png` path
+  under the hardcoded `app_images/<theme>_defi_sdk_dcx` prefixes.
+  `/api/proxy-image` and `/api/render-banner` fetch from DEX Screener
+  but don't carry any auth context.
 - **CSRF token handling.** The Okto admin requires `x-csrf-token` for
   state-changing requests. The BFF fetches it server-side via
   `/api/v1/auth/csrf-token` using the operator's session cookie; the token
   never appears in client code or the browser UI.
+- **Sensitive data in git history.** An earlier revision of
+  `okto_token_lookup.py` committed a hard-coded `SESSION_COOKIE` value;
+  the value has since been revoked and the repository is private. If
+  this repo is ever made public, rewrite history first
+  (`git filter-repo` or BFG Repo-Cleaner) before pushing.

@@ -897,6 +897,124 @@
   }
   .token-banner:active img { transform: scale(0.995); transition: transform 0.1s; }
 
+  /* Custom-name modal. Shown when DEX Screener returns a non-Latin
+     symbol for the searched token (e.g. Thai script "ชั้ง") and the
+     operator needs to decide what text to put on the banner instead of
+     letting the backend fall back to whatever DEX Screener reports as
+     the human name. Lives at the bottom of <body> so a single instance
+     serves every token card without z-index gymnastics. */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(31, 26, 20, 0.55);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: grid;
+    place-items: center;
+    z-index: 1000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
+  .modal-overlay.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .modal-card {
+    background: var(--surface);
+    border: 1px solid var(--border-bright);
+    border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(31, 26, 20, 0.35);
+    padding: 24px;
+    width: min(440px, calc(100vw - 32px));
+    max-width: 100%;
+    transform: translateY(8px) scale(0.98);
+    transition: transform 0.18s ease;
+  }
+  .modal-overlay.open .modal-card {
+    transform: translateY(0) scale(1);
+  }
+  .modal-card h3 {
+    margin: 0 0 6px;
+    font-family: var(--serif);
+    font-size: 18px;
+    color: var(--text);
+  }
+  .modal-card p {
+    margin: 0 0 14px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-soft);
+  }
+  .modal-card .symbol-display {
+    font-family: var(--mono);
+    color: var(--accent);
+    background: var(--accent-dim);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .modal-input-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  .modal-input {
+    flex: 1;
+    min-width: 0;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-bright);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .modal-input::placeholder { color: var(--text-dim); }
+  .modal-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(188, 54, 27, 0.12);
+  }
+  .modal-char-count {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .modal-char-count.over { color: var(--accent); font-weight: 600; }
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+  }
+  .modal-btn {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 10px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .modal-btn-cancel {
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+  }
+  .modal-btn-cancel:hover { color: var(--text); border-color: var(--border-bright); }
+  .modal-btn-confirm {
+    background: var(--accent);
+    color: #faf6ec;
+    border: 1px solid var(--accent);
+  }
+  .modal-btn-confirm:hover:not(:disabled) { background: var(--accent-soft); }
+  .modal-btn-confirm:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .copy-btn {
     background: none;
     border: none;
@@ -2213,10 +2331,15 @@
         slot.className = "banner-generate";
 
         // Hard cap shared with the backend: total headline budget is
-        // 28 characters, of which the ticker (plus its trailing ": ")
-        // takes len(symbol). Whatever's left is the copy budget.
-        const tickerSym = (token.symbol || "TOKEN").toUpperCase();
-        const maxCopy = Math.max(0, 28 - tickerSym.length);
+        // 28 characters, of which the identifier (ticker or name) eats
+        // len(id) chars and whatever's left is the copy budget. Mirrors
+        // the resolution priority on the backend: ticker symbol when
+        // present, else the human name (capped at 24 chars to match the
+        // server-side sanitiser).
+        const headlineId = (token.symbol || "").trim().toUpperCase()
+                        || (token.name   || "").trim().slice(0, 24)
+                        || "";
+        const maxCopy = Math.max(0, 28 - headlineId.length);
 
         const row = document.createElement("div");
         row.className = "banner-copy-row";
@@ -2240,7 +2363,13 @@
         btn.innerHTML = `${AVATAR_COPY_SVG}<span>Generate banners (light + dark)</span>`;
         btn.addEventListener("click", () => generateBanners(
           token.address,
-          token.symbol || "token",
+          // Pass symbol and name as separate signals so the backend can
+          // prefer the ticker but fall back to the human name (e.g. "The
+          // Chubby Elephant") for tokens with no listed symbol. Never
+          // pass a placeholder like "token" — that would show up as the
+          // ticker in the rendered banner.
+          token.symbol || "",
+          token.name || "",
           // Trim and pass through; backend re-truncates to the same cap
           // server-side so we can't be tricked by a hand-edited DOM.
           input.value.trim(),
@@ -2259,16 +2388,63 @@
   // Each tile click copies the PNG to the clipboard; the hover-revealed
   // corner button downloads it as a real .png file. Failures (no DEX
   // Screener logo, network error) reset the button so the user can retry.
-  async function generateBanners(address, symbol, copy, slot, btn) {
+  // Mirrors the backend symbol sanitiser
+  // (`re.sub(r"[^A-Za-z0-9._\-]", "", s).upper()`) so the frontend can
+  // tell *before* hitting /api/render-banner whether a given symbol
+  // would survive cleanup or get stripped to nothing. Used purely as a
+  // trigger for the custom-name prompt — the backend still re-runs its
+  // own sanitisation on whatever we send.
+  function sanitizeSymbolLikeBackend(s) {
+    return (s || "").replace(/[^A-Za-z0-9._\-]/g, "").slice(0, 16).toUpperCase();
+  }
+
+  async function generateBanners(address, symbol, name, copy, slot, btn) {
+    // If the Okto-reported symbol is non-empty but would be stripped to
+    // nothing by the backend (e.g. DEX Screener returning Thai script
+    // "ชั้ง", or any other non-Latin glyph), prompt the operator for a
+    // custom name instead of silently falling back to whatever DEX
+    // Screener reports as the human name. The fallback works fine for
+    // tokens with sensible English names but is risky when the name is
+    // also non-Latin or low-quality. Symbols that *do* survive (e.g.
+    // "$ABC" -> "ABC") skip the prompt — no point bothering the
+    // operator with a dialog they'd just dismiss.
+    const rawSym = (symbol || "").trim();
+    const needsPrompt = rawSym.length > 0 && sanitizeSymbolLikeBackend(rawSym).length === 0;
+
+    let effectiveSymbol = symbol;
+    let effectiveName   = name;
+    if (needsPrompt && typeof window.promptCustomBannerName === "function") {
+      const chosen = await window.promptCustomBannerName({
+        rawSymbol: rawSym,
+        // Seed the input with the human name when we have one. Saves the
+        // operator a manual retype when DEX Screener's name field is
+        // already what they'd want on the banner.
+        suggestion: name || "",
+      });
+      if (chosen === null) {
+        // Operator cancelled — leave the CTA in its original state so
+        // they can retry, change the copy, or just walk away.
+        return;
+      }
+      // Use the chosen string as the `name` param and clear `symbol`
+      // so the backend's resolution priority (symbol > name) picks our
+      // override instead of re-resolving DEX Screener's Thai symbol.
+      effectiveSymbol = "";
+      effectiveName   = chosen;
+    }
+
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span><span>Generating banners…</span>`;
 
     const themes = ["light", "dark"];
-    // Pass the Okto-reported symbol along: the backend uses it to redraw
-    // the baked-in "FARTCOIN:" ticker. Falls back to DEX Screener's
-    // symbol server-side when omitted, but Okto is the source of truth
-    // for what we actually trade.
-    const symParam = symbol ? `&symbol=${encodeURIComponent(symbol)}` : "";
+    // Pass the Okto-reported symbol and name along as separate signals.
+    // Backend prefers symbol (ticker style), falls back to name (sentence
+    // case, allows spaces) so tokens with no listed ticker — e.g. "The
+    // Chubby Elephant" — render with their real identity instead of a
+    // hardcoded placeholder. Okto is the source of truth for both; DEX
+    // Screener is a tertiary fallback server-side.
+    const symParam  = effectiveSymbol ? `&symbol=${encodeURIComponent(effectiveSymbol)}` : "";
+    const nameParam = effectiveName   ? `&name=${encodeURIComponent(effectiveName)}`     : "";
     // Optional copy override. Empty string -> default "Trending on DEX"
     // (backend handles the fallback so the URL stays stable across both
     // states except for this param).
@@ -2280,7 +2456,7 @@
     const cacheBuster = `&t=${Date.now()}`;
     const urls = themes.map(theme => ({
       theme,
-      url: `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${copyParam}${cacheBuster}`,
+      url: `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${cacheBuster}`,
     }));
 
     // Pre-check that the first banner renders OK so we can show a useful
@@ -2322,7 +2498,7 @@
       const theme = el.dataset.theme;
       // Reuse the same cacheBuster as the probe so the <img>, copy, and
       // download all hit the exact same cached response within one click.
-      const url = `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${copyParam}${cacheBuster}`;
+      const url = `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${cacheBuster}`;
       const img = el.querySelector("img");
       img.onload  = () => img.classList.add("loaded");
       img.onerror = () => {
@@ -2336,7 +2512,14 @@
       dlBtn.addEventListener("click", e => {
         // Don't let the click bubble into the tile's copy-to-clipboard.
         e.stopPropagation();
-        downloadBannerPng(url, `${symbol}-${theme}-banner.png`, dlBtn);
+        // Filename prefers the ticker (clean ASCII) but falls back to the
+        // human name when no ticker exists; `downloadBannerPng` itself
+        // sanitises away anything filesystems don't like. Use the
+        // *effective* values so a custom-name modal override propagates
+        // into the saved filename instead of resurrecting the unusable
+        // Thai-script symbol.
+        const fileLabel = effectiveSymbol || effectiveName || "token";
+        downloadBannerPng(url, `${fileLabel}-${theme}-banner.png`, dlBtn);
       });
     });
   }
@@ -3038,6 +3221,134 @@
   renderDropZone("dark");
   updateImgPill();
   refreshImgUploadBtn();
+</script>
+
+<!-- Shared modal for prompting a custom banner name when DEX Screener
+     returns a non-Latin symbol. One instance for the whole app — we
+     repopulate the symbol-display, input value, and char counter on
+     every open. Kept outside the main script so it can be revised
+     without scrolling through 2k+ lines of JS. -->
+<div id="customNameModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="customNameTitle" hidden>
+  <div class="modal-card">
+    <h3 id="customNameTitle">Custom banner name</h3>
+    <p>
+      DEX Screener returns a non-Latin symbol
+      (<span class="symbol-display"></span>) for this token, so the
+      banner can't show a clean ticker. Enter the name you'd like
+      printed on the banner (it'll replace "FARTCOIN:" in the template).
+    </p>
+    <div class="modal-input-row">
+      <input type="text" class="modal-input" maxlength="24"
+             placeholder="e.g. The Chubby Elephant"
+             autocomplete="off" spellcheck="false" />
+      <span class="modal-char-count">0 / 24</span>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="modal-btn modal-btn-cancel">Cancel</button>
+      <button type="button" class="modal-btn modal-btn-confirm">Generate banners</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Promise-returning prompt for a custom banner identifier. Resolves to
+// the trimmed string the operator typed, or `null` if they cancelled
+// (Escape, Cancel button, or clicking the dim overlay). Caller is
+// responsible for what to do with each outcome — typically: pass the
+// returned string as the `name` query param to /api/render-banner, or
+// abort the generation flow when null.
+//
+// The 24-char cap matches the backend name sanitiser; we also let the
+// operator overshoot freely (visual warning only) since the backend
+// truncates anything beyond that and we'd rather not error-toast a
+// half-typed value.
+(function () {
+  const overlay = document.getElementById("customNameModal");
+  if (!overlay) return;
+
+  const card    = overlay.querySelector(".modal-card");
+  const symEl   = overlay.querySelector(".symbol-display");
+  const input   = overlay.querySelector(".modal-input");
+  const count   = overlay.querySelector(".modal-char-count");
+  const cancel  = overlay.querySelector(".modal-btn-cancel");
+  const confirm = overlay.querySelector(".modal-btn-confirm");
+
+  const MAX_LEN = 24;
+
+  // Refreshed per-open so the Enter/Escape/click handlers always resolve
+  // the *current* invocation's promise, not a stale one from a previous
+  // open that was cancelled mid-render.
+  let activeResolve = null;
+  let previouslyFocused = null;
+
+  function close(value) {
+    if (!activeResolve) return;
+    const r = activeResolve;
+    activeResolve = null;
+    overlay.classList.remove("open");
+    // Tiny delay so the fade-out transition has frames to play before
+    // `hidden` removes the element from the layout entirely.
+    setTimeout(() => { overlay.hidden = true; }, 180);
+    document.removeEventListener("keydown", onKeydown);
+    if (previouslyFocused && previouslyFocused.focus) {
+      try { previouslyFocused.focus(); } catch (_) {}
+    }
+    r(value);
+  }
+
+  function onKeydown(e) {
+    if (e.key === "Escape") { e.preventDefault(); close(null); }
+    else if (e.key === "Enter") {
+      const v = input.value.trim();
+      if (v) { e.preventDefault(); close(v.slice(0, MAX_LEN)); }
+    }
+  }
+
+  function updateCount() {
+    const n = input.value.length;
+    count.textContent = `${n} / ${MAX_LEN}`;
+    count.classList.toggle("over", n > MAX_LEN);
+    confirm.disabled = input.value.trim().length === 0;
+  }
+
+  input.addEventListener("input", updateCount);
+  cancel.addEventListener("click", () => close(null));
+  confirm.addEventListener("click", () => {
+    const v = input.value.trim();
+    if (!v) return;
+    close(v.slice(0, MAX_LEN));
+  });
+  // Dim-overlay click cancels, but card clicks must not bubble through
+  // (otherwise typing inside the input would close the dialog).
+  overlay.addEventListener("click", e => {
+    if (e.target === overlay) close(null);
+  });
+  card.addEventListener("click", e => e.stopPropagation());
+
+  // Exposed on window so the main script can await it without us having
+  // to hoist the modal logic up into the inline IIFE that owns the
+  // token-card render path.
+  window.promptCustomBannerName = function ({ rawSymbol, suggestion } = {}) {
+    return new Promise(resolve => {
+      activeResolve = resolve;
+      previouslyFocused = document.activeElement;
+      symEl.textContent = rawSymbol || "(empty)";
+      input.value = (suggestion || "").slice(0, MAX_LEN);
+      updateCount();
+      overlay.hidden = false;
+      // Force a reflow before adding `.open` so the transition actually
+      // fires from the initial hidden state instead of snapping in.
+      void overlay.offsetWidth;
+      overlay.classList.add("open");
+      document.addEventListener("keydown", onKeydown);
+      // Defer focus into the next frame so the fade-in starts first.
+      requestAnimationFrame(() => {
+        input.focus();
+        input.select();
+      });
+    });
+  };
+})();
 </script>
 </body>
 </html>
