@@ -82,11 +82,27 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 
 ```
 .
-├── app.py                       # Flask backend: wraps Okto admin API + banner renderer
+├── app.py                       # Flask entrypoint: create_app() + loopback __main__
+├── config.py                    # Module-level constants (URLs, banner geometry, caps, regex)
+├── http_utils.py                # Shared helpers: get_headers, looks_like_login_page, extract_state_after
+├── clients/                     # Thin upstream HTTP clients (no Flask, no app context)
+│   ├── okto.py                  # Okto admin: list, audit log, CSRF, image POST
+│   └── dexscreener.py           # DEX Screener: token info + logo URL
+├── services/                    # Orchestration over clients; returns plain Python data
+│   ├── token_lookup.py          # lookup_single_token + record normaliser
+│   ├── banner.py                # render_banner_png pipeline (Pillow composite + headline draw)
+│   └── image_upload.py          # upload_single_image + parallel light/dark fan-out
+├── routes/                      # Flask blueprints, one per concern
+│   ├── __init__.py              # register_blueprints(app)
+│   ├── pages.py                 # GET /
+│   ├── tokens.py                # POST /api/lookup-token, /api/bulk-lookup-tokens
+│   ├── proxy.py                 # GET /api/proxy-image
+│   ├── banner.py                # GET /api/render-banner
+│   └── images.py                # POST /api/upload-token-image
 ├── okto_token_lookup.py         # Standalone CLI variant (single lookup, no Flask)
 ├── requirements.txt             # flask, flask-cors, requests, Pillow
 ├── static/
-│   ├── index.html               # Single-file frontend (HTML + CSS + JS, ~2.7k lines)
+│   ├── index.html               # Single-file frontend (HTML + CSS + JS, ~3.3k lines)
 │   └── banners/
 │       ├── light.png            # 1005x156 "Trending on DEX" template (light variant)
 │       └── dark.png             # 1005x156 "Trending on DEX" template (dark variant)
@@ -96,6 +112,11 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 Everything else is incidental (`__pycache__`, `.git`, `.gitignore`). The
 frontend is intentionally one HTML file with embedded `<style>` and `<script>`
 to keep the dev loop trivial — no build step, no bundler, just refresh.
+
+Dependency direction is strictly `routes -> services -> clients -> http_utils -> config`.
+Services never import routes; clients never import services; this is what keeps
+the package free of circular imports and lets every service function be unit-tested
+without a Flask app context.
 
 ---
 
@@ -134,7 +155,7 @@ Out-of-scope by design:
 flowchart LR
     user["Operator (browser)"]
     spa["static/index.html<br/>vanilla JS SPA"]
-    flask["Flask BFF<br/>app.py"]
+    flask["Flask BFF<br/>app.py + routes/* + services/* + clients/*"]
     listApi["Okto admin:<br/>actions/list"]
     logApi["Okto admin:<br/>getLogsForRecord"]
     csrfApi["Okto admin:<br/>v1/auth/csrf-token"]
@@ -161,18 +182,23 @@ Three logical layers:
   (cookie input, navigation, recent lookups) and four panels: Token Lookup,
   Bulk Operations, Image Upload, Export (placeholder). UI state is in-memory
   except Recent Lookups, which is mirrored to `localStorage`.
-- **BFF / adapter** — `app.py`. Exposes six endpoints today:
-  - Read: `GET /`, `GET /api/proxy-image`, `GET /api/render-banner`
-  - Write: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`,
-    `POST /api/upload-token-image`
+- **BFF / adapter** — the Flask package (`app.py` factory + `routes/`
+  blueprints + `services/` + `clients/`). Exposes six endpoints today:
+  - Read: `GET /` (`routes/pages.py`),
+    `GET /api/proxy-image` (`routes/proxy.py`),
+    `GET /api/render-banner` (`routes/banner.py`)
+  - Write: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`
+    (`routes/tokens.py`), `POST /api/upload-token-image` (`routes/images.py`)
 - **Upstream** — two external surfaces:
   - `https://okto-admin.okto.tech` — list (token search),
     getLogsForRecord (state-from-audit-log), v1/auth/csrf-token (CSRF
     bootstrap for image upload), pages/OnBoard?type=image-upload (the
-    multipart asset upload, which writes to `images.okto.tech`).
+    multipart asset upload, which writes to `images.okto.tech`). All
+    isolated in `clients/okto.py`.
   - `https://api.dexscreener.com` + `https://cdn.dexscreener.com` —
     optional, used only for the in-card token logo, the clipboard
     image-copy proxy, and the Banner Generator. No auth, no cookies.
+    Isolated in `clients/dexscreener.py`.
 
 ---
 
@@ -316,7 +342,8 @@ field which is **not** JSON — it's a stringified Java-toString-ish blob:
   state={before=FUNCTIONAL_PAUSED, after=ACTIVE}, ...}"
 ```
 
-The backend pulls the latest `state.after` value out of that blob:
+The backend pulls the latest `state.after` value out of that blob via a
+regex defined in `config.py`:
 
 ```python
 STATE_AFTER_RE = re.compile(
@@ -325,7 +352,8 @@ STATE_AFTER_RE = re.compile(
 )
 ```
 
-Resolution algorithm (`lookup_single_token` -> `fetch_token_state`):
+Resolution algorithm (`services/token_lookup.lookup_single_token` ->
+`clients/okto.fetch_token_state`):
 
 1. Sort the log records most-recent-first using `updatedAt`/`createdAt`.
 2. For each record, regex-search the `difference` blob for `state={..., after=X}`.
@@ -351,8 +379,9 @@ have to issue one list call per address.
 
 Algorithm:
 
-1. Validate cookie and the `addresses[]` array.
-2. Strip empties, dedupe while preserving order.
+1. Validate cookie and the `addresses[]` array (`routes/tokens.py`).
+2. Strip empties, dedupe while preserving order
+   (`routes/tokens._normalise_addresses`).
 3. Reject if `> MAX_BULK` (default 200) — cheap guard against accidents.
 4. Build a `ThreadPoolExecutor(max_workers=BULK_WORKERS)` (default 5).
 5. `pool.map(lookup_single_token, addresses)` -> preserves input order.
@@ -373,7 +402,7 @@ Why 5 workers? It's a balance:
 - Unbounded fan-out risks tripping Okto's rate limits and shares a single
   session cookie that could get throttled at the edge.
 - 5 workers gives roughly a 5x speedup with low risk of looking like an
-  abuse signal to the upstream. Constants are tunable at the top of `app.py`.
+  abuse signal to the upstream. Constants are tunable in `config.py`.
 
 Worst-case upstream traffic per bulk run: `2 * N` HTTP calls (one list + one
 log per address). For `N=200`, that's up to 400 requests, throttled 5-wide.
@@ -411,7 +440,7 @@ multipart fields:
 
 Successful response: `{ "data": "https://images.okto.tech/<image-type>/<filename>" }`
 
-Backend constants (`app.py`):
+Backend constants (`config.py`):
 
 ```python
 IMAGE_TYPE_LIGHT = "app_images/light_defi_sdk_dcx"
@@ -436,20 +465,9 @@ async function getCsrfToken() {
 }
 ```
 
-So the BFF replays that exact call before every upload request:
-
-```python
-def fetch_csrf_token(cookies: dict) -> str | None:
-    resp = requests.get(
-        f"{BASE_URL}/api/v1/auth/csrf-token",
-        headers=get_headers("/pages/OnBoard"),
-        cookies=cookies, timeout=10,
-    )
-    if resp.status_code != 200:
-        return None
-    token = resp.json().get("csrf")
-    return token if isinstance(token, str) and token.strip() else None
-```
+The BFF replays that exact call before every upload request. The replay
+lives in `clients/okto.fetch_csrf_token`; `routes/images.py` calls it
+right before fanning out the two uploads.
 
 This is why **no extra UI input is needed for CSRF** — the user only ever
 pastes their `okto-admin` cookie; the CSRF token is bootstrapped server-side
@@ -577,11 +595,11 @@ Clicking the swapped avatar puts the actual PNG bytes on the clipboard
 so it pastes as an image into Figma / Notion / Slack — not as a URL
 string. This required three pieces of plumbing:
 
-1. **`/api/proxy-image` (server-side fetch).** DEX Screener's CDN does
-   not send `Access-Control-Allow-Origin: *` on raw image responses, so
-   a direct cross-origin `fetch().blob()` from the browser is blocked.
-   The proxy fetches it server-side and re-emits it as same-origin.
-   Hardened with:
+1. **`/api/proxy-image` (server-side fetch, `routes/proxy.py`).** DEX
+   Screener's CDN does not send `Access-Control-Allow-Origin: *` on
+   raw image responses, so a direct cross-origin `fetch().blob()` from
+   the browser is blocked. The proxy fetches it server-side and
+   re-emits it as same-origin. Hardened with:
    - `PROXY_IMAGE_HOSTS` allowlist
      (`cdn.dexscreener.com`, `dd.dexscreener.com`).
    - HTTP / HTTPS schemes only.
@@ -590,7 +608,7 @@ string. This required three pieces of plumbing:
    - `verify=False` on the upstream `requests.get` because corp
      SSL-intercepting proxies break strict cert verification; the host
      allowlist makes this acceptable (see the comment block in
-     `proxy_image()`).
+     `routes/proxy.py`).
 2. **`blobToPng(blob)` (canvas re-encode).** DEX Screener often returns
    JPEG even when asked for `format=png`. Chrome's `ClipboardItem`
    rejects MIME/byte mismatches, so the frontend draws the fetched
@@ -708,15 +726,17 @@ no copy is provided the renderer falls through to the canonical
 
 All three pixel operations (`alpha_composite`, `rectangle`, `text`) are
 in-place mutations on the loaded template, so the canvas never resizes.
-An explicit assertion before serving makes that contract loud:
+An explicit assertion in `services/banner.render_banner_png` makes that
+contract loud:
 
 ```python
 if template.size != BANNER_OUTPUT_SIZE:  # (1005, 156)
-    return jsonify({"error": "banner size drift: ..."}), 500
+    return None, f"banner size drift: ...", 500
 ```
 
-The frontend tiles set `aspect-ratio: 1005 / 156`, so any silent resize
-would also visibly break layout.
+The route ([routes/banner.py](routes/banner.py)) wraps this into a 500
+JSON response. The frontend tiles set `aspect-ratio: 1005 / 156`, so any
+silent resize would also visibly break layout.
 
 ### Caching
 
@@ -957,7 +977,7 @@ Conventions worth noting:
 
 ## Configuration
 
-All knobs live near the top of `app.py`:
+All knobs live in [config.py](config.py):
 
 | Constant | Default | Meaning |
 |----------|---------|---------|
@@ -1049,18 +1069,27 @@ disabling `debug=True`.
 Common follow-ups, with the right surfaces to touch:
 
 - **Resolve `address -> token` from a cached token list.** Add a one-shot
-  warm-cache load against `actions/list?perPage=500` in `app.py`, then have
-  `lookup_single_token` consult the cache before hitting the upstream. Make
-  the cache TTL'd (e.g. 60s) and shared across the process.
+  warm-cache load against `actions/list?perPage=500` as a new function in
+  `clients/okto.py`, then have `services/token_lookup.lookup_single_token`
+  consult the cache before hitting the upstream. Make the cache TTL'd
+  (e.g. 60s) and shared across the process.
 - **Per-address state in bulk mode could be optional.** Add a
-  `include_state: bool` field to the bulk request and skip
-  `fetch_token_state` when false to halve upstream traffic.
+  `include_state: bool` field to the bulk request (`routes/tokens.py`)
+  and skip the `clients/okto.fetch_token_state` call when false to halve
+  upstream traffic.
 - **Real export panel.** The `#panel-export` placeholder can host saved
   bulk results, a sticky cookie test, or last-run replay.
 - **Auth UX.** Surface a clear "session expired" toast and pre-fill the
   cookie field with the last good value (in-memory only).
-- **Tests.** A `tests/test_state_extraction.py` covering the regex and the
-  snake_case / camelCase / populated fallback chain would be high value.
+- **Tests.** A `tests/test_state_extraction.py` covering
+  `http_utils.extract_state_after` and the snake_case / camelCase /
+  populated fallback chain in `services/token_lookup._normalise_record`
+  would be high value. Services already return plain `(data, error,
+  status)` tuples, so they unit-test cleanly without a Flask context.
+- **New endpoints.** Add a blueprint file under `routes/`, register it
+  in `routes/__init__.register_blueprints`, and put the orchestration in
+  a new `services/` module. Keep raw upstream HTTP calls in `clients/`
+  so the call surface stays mockable.
 
 ---
 
@@ -1115,8 +1144,4 @@ Common follow-ups, with the right surfaces to touch:
   state-changing requests. The BFF fetches it server-side via
   `/api/v1/auth/csrf-token` using the operator's session cookie; the token
   never appears in client code or the browser UI.
-- **Sensitive data in git history.** An earlier revision of
-  `okto_token_lookup.py` committed a hard-coded `SESSION_COOKIE` value;
-  the value has since been revoked and the repository is private. If
-  this repo is ever made public, rewrite history first
-  (`git filter-repo` or BFG Repo-Cleaner) before pushing.
+
