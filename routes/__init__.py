@@ -6,6 +6,7 @@ during create_app so it never needs to know about individual routes.
 
 from flask import Flask
 
+from routes.alpha import alpha_bp
 from routes.banner import banner_bp
 from routes.images import images_bp
 from routes.pages import pages_bp
@@ -19,3 +20,4 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(proxy_bp)
     app.register_blueprint(banner_bp)
     app.register_blueprint(images_bp)
+    app.register_blueprint(alpha_bp)

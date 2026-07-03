@@ -821,8 +821,9 @@
   }
   .banner-generate-btn .spinner { width: 13px; height: 13px; }
   /* Floating download action on the top-right of every rendered banner tile.
-     stopPropagation in the click handler keeps the tile's copy-to-clipboard
-     gesture from also firing. */
+     Kept always-visible (not hover-only) so the affordance is discoverable
+     on first paint; `stopPropagation` in the click handler keeps the tile's
+     copy-to-clipboard gesture from also firing. */
   .banner-download {
     position: absolute;
     top: 8px;
@@ -832,21 +833,19 @@
     display: grid;
     place-items: center;
     border-radius: 999px;
-    background: rgba(31, 26, 20, 0.55);
+    background: rgba(31, 26, 20, 0.7);
     color: #faf6ec;
     border: none;
     padding: 0;
     cursor: pointer;
-    opacity: 0;
-    transform: translateY(-2px);
-    transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
-    z-index: 2;
-  }
-  .token-banner:hover .banner-download {
-    opacity: 1;
+    opacity: 0.85;
     transform: translateY(0);
+    transition: opacity 0.18s ease, background 0.18s ease;
+    z-index: 2;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   }
-  .banner-download:hover { background: rgba(31, 26, 20, 0.85); }
+  .token-banner:hover .banner-download { opacity: 1; }
+  .banner-download:hover { background: rgba(31, 26, 20, 0.92); }
   .banner-download.downloaded {
     background: rgba(74, 124, 58, 0.9);
     opacity: 1;
@@ -1543,6 +1542,156 @@
     background: var(--accent);
     color: var(--surface);
   }
+
+  /* Alpha SDUI panel */
+  .alpha-layout {
+    display: flex;
+    gap: 20px;
+    align-items: flex-start;
+    flex: 1;
+    min-height: 0;
+  }
+  .alpha-screens {
+    flex: 0 0 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .alpha-screen-list { display: flex; flex-direction: column; gap: 8px; }
+  .alpha-screen-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  .alpha-screen-row:hover { border-color: var(--border-bright); background: var(--surface2); }
+  .alpha-screen-row.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-dim);
+  }
+  .alpha-screen-label {
+    font-family: var(--serif);
+    font-size: 18px;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .alpha-screen-row.selected .alpha-screen-label { color: var(--accent); }
+  .alpha-screen-id {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    word-break: break-all;
+  }
+  .alpha-copy-hint {
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-dim);
+  }
+  .alpha-screen-row:hover .alpha-copy-hint { color: var(--sage); }
+  .alpha-note, .alpha-hint {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 13px;
+    color: var(--text-muted);
+    padding: 2px 4px;
+  }
+
+  .alpha-detail {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .alpha-slot {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .alpha-slot-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+  }
+  .alpha-slot-name {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .alpha-badge {
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .alpha-badge.on  { color: var(--sage); background: var(--sage-dim); }
+  .alpha-badge.off { color: var(--red);  background: var(--red-dim); }
+  .alpha-badge.meta { color: var(--plum); background: var(--plum-dim); }
+  .alpha-slot-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .alpha-widget { display: flex; flex-direction: column; gap: 8px; }
+  .alpha-widget-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .alpha-widget-name {
+    font-family: var(--serif);
+    font-size: 17px;
+    color: var(--accent);
+  }
+  .alpha-kv {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .alpha-json-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-muted);
+  }
+  .alpha-json {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text-soft);
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 0;
+    max-height: 340px;
+    overflow: auto;
+    white-space: pre;
+  }
+  .alpha-missing {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 14px;
+    color: var(--text-muted);
+  }
 </style>
 </head>
 <body>
@@ -1603,6 +1752,14 @@
             <path d="M2.5 11.5l3-3 3 3 2-2 3 3"/>
           </svg>
           SDUI Image Upload
+        </div>
+        <div class="nav-item" onclick="switchPanel('alpha', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>
+            <path d="M2.5 6.5h11"/><path d="M6.5 6.5v7"/>
+          </svg>
+          Alpha
+          <span class="nav-badge">SDUI</span>
         </div>
         <div class="nav-item" onclick="switchPanel('export', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1803,6 +1960,43 @@
     </div>
 
     <!-- Export Panel -->
+    <!-- Alpha SDUI Panel -->
+    <div class="panel" id="panel-alpha">
+      <div class="panel-header">
+        <div>
+          <h2><em>Alpha</em> SDUI</h2>
+          <p>Browse labelled SDUI screens, their slots, and the widget JSON tagged to each slot.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+
+        <div class="error-banner" id="alphaErrorBanner">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3m0 2.5v.5"/></svg>
+          <span id="alphaErrorText"></span>
+        </div>
+
+        <div class="alpha-layout">
+          <div class="alpha-screens">
+            <div class="section-label"><em>Screens</em></div>
+            <div class="alpha-screen-list" id="alphaScreenList">
+              <div class="alpha-hint">Loading screens…</div>
+            </div>
+            <div class="alpha-note">Tap a name to copy its screen&nbsp;ID.</div>
+          </div>
+
+          <div class="alpha-detail" id="alphaDetail">
+            <div class="empty-state" id="alphaEmptyState">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M8 8v13"/>
+              </svg>
+              Select a screen to view its slots and widgets
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
     <div class="panel" id="panel-export">
       <div class="panel-header">
         <div><h2><em>Export</em></h2><p>Export token data as CSV or JSON.</p></div>
@@ -2527,21 +2721,29 @@
   // Save a same-origin PNG to disk via a synthetic <a download> click.
   // Works against /api/render-banner directly (no canvas re-encode needed
   // because the backend already serves real PNG bytes), and gives visual
-  // feedback by flashing the download button green on success.
+  // feedback by flashing the download button green on success. We use
+  // `cache: "default"` here because the banner endpoint sends
+  // `Cache-Control: no-store`, which means `force-cache` would never
+  // satisfy from cache anyway and just confuses anyone reading the code.
+  // Coerces the blob to image/png explicitly so the file is saved with
+  // the right MIME even on the rare browser that returns an empty `type`.
   async function downloadBannerPng(url, filename, btnEl) {
+    const safeName = filename.replace(/[^A-Za-z0-9._-]+/g, "_");
     try {
-      const r = await fetch(url, { cache: "force-cache" });
+      const r = await fetch(url, { cache: "default" });
       if (!r.ok) throw new Error(`render ${r.status}`);
-      const blob = await r.blob();
+      const raw = await r.blob();
+      const blob = raw.type === "image/png" ? raw : new Blob([raw], { type: "image/png" });
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = objUrl;
-      a.download = filename.replace(/[^A-Za-z0-9._-]+/g, "_");
+      a.download = safeName;
+      a.rel = "noopener";
       document.body.appendChild(a);
       a.click();
       a.remove();
       // Give the browser a tick to start the download before revoking.
-      setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+      setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
 
       if (btnEl) {
         const prev = btnEl.innerHTML;
@@ -2552,11 +2754,18 @@
           btnEl.innerHTML = prev;
         }, 1500);
       }
-    } catch {
+    } catch (err) {
+      // Surface the failure in the console so the operator can actually
+      // see *why* the download didn't happen instead of just a red flash.
+      console.error("[banner download]", err);
       if (btnEl) {
         const prev = btnEl.innerHTML;
         btnEl.innerHTML = AVATAR_ERROR_SVG;
-        setTimeout(() => { btnEl.innerHTML = prev; }, 1500);
+        btnEl.title = `Download failed: ${err && err.message ? err.message : err}`;
+        setTimeout(() => {
+          btnEl.innerHTML = prev;
+          btnEl.title = btnEl.getAttribute("aria-label") || "Download banner as PNG";
+        }, 2500);
       }
     }
   }
@@ -2585,6 +2794,159 @@
     if (!btn) return;
     copyText(btn.getAttribute("data-copy"), btn);
   });
+
+  // ─────────────────────────────────────────────
+  // Alpha SDUI: labelled screens → slots → widget JSON
+  let alphaScreens = [];
+  let alphaSelectedId = null;
+
+  const alphaScreenListEl = document.getElementById("alphaScreenList");
+  const alphaDetailEl     = document.getElementById("alphaDetail");
+
+  async function loadAlphaScreens() {
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/screens`);
+      const data = await resp.json();
+      alphaScreens = Array.isArray(data.screens) ? data.screens : [];
+    } catch {
+      alphaScreens = [];
+    }
+    renderAlphaScreens();
+  }
+
+  function renderAlphaScreens() {
+    if (!alphaScreenListEl) return;
+    if (!alphaScreens.length) {
+      alphaScreenListEl.innerHTML = `<div class="alpha-hint">No screens configured.</div>`;
+      return;
+    }
+    alphaScreenListEl.innerHTML = "";
+    alphaScreens.forEach(s => {
+      const row = document.createElement("div");
+      row.className = "alpha-screen-row" + (s.screen_id === alphaSelectedId ? " selected" : "");
+      row.innerHTML = `
+        <div class="alpha-screen-label">
+          ${escapeHtml(s.label)}
+          <span class="alpha-copy-hint">tap to copy id</span>
+        </div>
+        <div class="alpha-screen-id">${escapeHtml(s.screen_id)}</div>`;
+      // Tapping a screen both copies its id and loads its detail.
+      row.addEventListener("click", () => {
+        copyText(s.screen_id);
+        selectAlphaScreen(s.screen_id);
+      });
+      alphaScreenListEl.appendChild(row);
+    });
+  }
+
+  async function selectAlphaScreen(screenId) {
+    alphaSelectedId = screenId;
+    renderAlphaScreens();
+    hideAlphaError();
+
+    const cookie = cookieInput.value.trim();
+    if (!isCookieValid(cookie)) {
+      showAlphaError("Paste your session cookie in the sidebar first.");
+      alphaDetailEl.innerHTML = `<div class="empty-state">Cookie required to load screen details.</div>`;
+      return;
+    }
+
+    alphaDetailEl.innerHTML = `<div class="alpha-hint">Loading slots &amp; widgets…</div>`;
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/screen-detail`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ screen_id: screenId, session_cookie: cookie }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        showAlphaError(data.error || "Unknown error");
+        alphaDetailEl.innerHTML = `<div class="empty-state">Could not load screen details.</div>`;
+        return;
+      }
+      renderAlphaDetail(data);
+    } catch (err) {
+      showAlphaError("Network error: " + (err?.message || err));
+      alphaDetailEl.innerHTML = `<div class="empty-state">Could not load screen details.</div>`;
+    }
+  }
+
+  function renderAlphaDetail(detail) {
+    const slots = Array.isArray(detail.slots) ? detail.slots : [];
+    if (!slots.length) {
+      alphaDetailEl.innerHTML = `<div class="empty-state">This screen has no slots.</div>`;
+      return;
+    }
+    alphaDetailEl.innerHTML = slots.map(renderAlphaSlot).join("");
+  }
+
+  function renderAlphaSlot(slot) {
+    const statusOn = String(slot.status).toLowerCase() === "enable";
+    const statusBadge = `<span class="alpha-badge ${statusOn ? "on" : "off"}">${escapeHtml(slot.status ?? "—")}</span>`;
+    const targeting = Array.isArray(slot.targeting) ? slot.targeting : [];
+    const body = targeting.length
+      ? targeting.map(renderAlphaTargeting).join("")
+      : `<div class="alpha-missing">No widget targeting on this slot.</div>`;
+    return `
+      <div class="alpha-slot">
+        <div class="alpha-slot-head">
+          <span class="alpha-slot-name">${escapeHtml(slot.slot_name || slot.slot_id || "slot")}</span>
+          ${statusBadge}
+          ${copyButton(slot.slot_id)}
+        </div>
+        <div class="alpha-slot-body">${body}</div>
+      </div>`;
+  }
+
+  function renderAlphaTargeting(t) {
+    const w = t.widget;
+    const typeBadge = t.targeting_type
+      ? `<span class="alpha-badge meta">${escapeHtml(t.targeting_type)}</span>` : "";
+    if (!w) {
+      return `
+        <div class="alpha-widget">
+          <div class="alpha-widget-head">
+            <span class="alpha-missing">Widget not found in catalog</span>
+            ${typeBadge}
+          </div>
+          <div class="alpha-kv">widget id: ${escapeHtml(t.widget_id ?? "—")} ${copyButton(t.widget_id)}</div>
+        </div>`;
+    }
+    let pretty;
+    try {
+      pretty = typeof w.config === "string" ? w.config : JSON.stringify(w.config, null, 2);
+    } catch {
+      pretty = String(w.config);
+    }
+    return `
+      <div class="alpha-widget">
+        <div class="alpha-widget-head">
+          <span class="alpha-widget-name">${escapeHtml(w.name || "widget")}</span>
+          ${typeBadge}
+          ${w.status ? `<span class="alpha-badge ${String(w.status).toLowerCase() === "enable" ? "on" : "off"}">${escapeHtml(w.status)}</span>` : ""}
+        </div>
+        <div class="alpha-kv">id: ${escapeHtml(w.id ?? "—")} ${copyButton(w.id)}</div>
+        <div class="alpha-json-head">
+          <span>widget config</span>
+          ${copyButton(pretty)}
+        </div>
+        <pre class="alpha-json">${escapeHtml(pretty)}</pre>
+      </div>`;
+  }
+
+  function showAlphaError(msg) {
+    const banner = document.getElementById("alphaErrorBanner");
+    const text = document.getElementById("alphaErrorText");
+    if (text) text.textContent = msg;
+    if (banner) banner.style.display = "flex";
+  }
+  function hideAlphaError() {
+    const banner = document.getElementById("alphaErrorBanner");
+    if (banner) banner.style.display = "none";
+  }
+
+  loadAlphaScreens();
 
   function addHistory(address, results) {
     const now = new Date();

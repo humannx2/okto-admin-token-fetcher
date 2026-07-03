@@ -6,7 +6,7 @@ errors into HTTP responses — that's the routes/services layer's job.
 
 import requests
 
-from config import BASE_URL
+from config import BASE_URL, SDUI_PAGE
 from http_utils import get_headers, looks_like_login_page, extract_state_after
 
 
@@ -143,5 +143,50 @@ def post_onboard_image(filename: str, file_bytes: bytes, image_type: str,
         cookies=cookies,
         files={"image-file": (filename, file_bytes, "image/png")},
         data={"image-type": image_type},
+        timeout=30,
+    )
+
+
+def _sdui_headers(csrf_token: str) -> dict:
+    """Headers for an SDUIPage action call.
+
+    The admin frontend issues these as same-origin POSTs from the
+    ``/pages/SDUIPage`` view, so we mirror the ``origin`` + ``referer`` +
+    ``x-csrf-token`` trio (see ``post_onboard_image`` for the same shape).
+    """
+    return {
+        **get_headers("/pages/SDUIPage"),
+        "origin":       BASE_URL,
+        "x-csrf-token": csrf_token,
+    }
+
+
+def get_screen_slots(screen_id: str, cookies: dict, csrf_token: str):
+    """Fetch the slots (and their widget targeting) for one SDUI screen.
+
+    Empty-body POST to ``/api/pages/SDUIPage?type=get-screen-slots``. Returns
+    the raw ``requests.Response``; the service layer interprets it.
+    """
+    return requests.post(
+        f"{BASE_URL}/api/pages/{SDUI_PAGE}",
+        params={"type": "get-screen-slots", "screenId": screen_id},
+        headers=_sdui_headers(csrf_token),
+        cookies=cookies,
+        timeout=15,
+    )
+
+
+def get_all_widgets(cookies: dict, csrf_token: str):
+    """Fetch the full SDUI widget catalog.
+
+    Empty-body POST to ``/api/pages/SDUIPage?type=get-all-widgets``. The
+    payload is large (hundreds of widgets); the service layer indexes it by
+    widget id to resolve the ids referenced by a screen's slots.
+    """
+    return requests.post(
+        f"{BASE_URL}/api/pages/{SDUI_PAGE}",
+        params={"type": "get-all-widgets"},
+        headers=_sdui_headers(csrf_token),
+        cookies=cookies,
         timeout=30,
     )

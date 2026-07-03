@@ -11,6 +11,19 @@ import re
 
 BASE_URL = "https://okto-admin.okto.tech"
 
+# Server-Driven UI (SDUI) admin page name. The admin frontend addresses its
+# screen/slot/widget actions as `/api/pages/SDUIPage?type=<action>`.
+SDUI_PAGE = "SDUIPage"
+
+# The labelled SDUI screens surfaced under the dashboard's "Alpha" tab. Kept
+# as a list of {label, screen_id} so operators can extend it without touching
+# the route/service layer. Labels are human-facing; screen_id is the UUID the
+# SDUIPage actions key off.
+ALPHA_SCREENS = [
+    {"label": "Header", "screen_id": "e06c0300-2999-4608-8be3-2cd840c24e05"},
+    {"label": "Body",   "screen_id": "6799ed69-2b0f-4812-8be1-8d8a403d76b8"},
+]
+
 # Maximum addresses we accept in a single bulk-lookup request.
 MAX_BULK = 200
 # Concurrency for the upstream fan-out in /api/bulk-lookup-tokens.
