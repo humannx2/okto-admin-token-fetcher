@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, request
 
 from config import ALPHA_SCREENS
-from services.sdui import get_screen_detail
+from services.sdui import get_screen_detail, update_widget
 
 alpha_bp = Blueprint("alpha", __name__)
 
@@ -36,3 +36,36 @@ def alpha_screen_detail():
         return jsonify({"error": error}), status
 
     return jsonify(detail)
+
+
+@alpha_bp.route("/api/alpha/update-widget", methods=["POST"])
+def alpha_update_widget():
+    body = request.json or {}
+    widget_id      = (body.get("widget_id") or "").strip()
+    session_cookie = (body.get("session_cookie") or "").strip()
+    raw_edits      = body.get("edits")
+
+    if not widget_id:
+        return jsonify({"error": "widget_id is required."}), 400
+    if not session_cookie:
+        return jsonify({"error": "Session cookie is required."}), 400
+    if not isinstance(raw_edits, list):
+        return jsonify({"error": "edits must be an array."}), 400
+
+    # Keep only edits with a non-empty string value — an empty box means
+    # "leave the existing value unchanged".
+    edits = [
+        {"path": e.get("path"), "value": e.get("value")}
+        for e in raw_edits
+        if isinstance(e, dict) and isinstance(e.get("value"), str) and e.get("value").strip() != ""
+    ]
+    if not edits:
+        return jsonify({"error": "Nothing to update — all boxes were empty."}), 400
+
+    cookies = {"okto-admin": session_cookie}
+    result, error, status = update_widget(widget_id, edits, cookies)
+
+    if error:
+        return jsonify({"error": error}), status
+
+    return jsonify(result)

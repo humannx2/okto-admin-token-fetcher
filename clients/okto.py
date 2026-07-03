@@ -6,7 +6,7 @@ errors into HTTP responses — that's the routes/services layer's job.
 
 import requests
 
-from config import BASE_URL, SDUI_PAGE
+from config import BASE_URL, SDUI_PAGE, WIDGETS_RESOURCE
 from http_utils import get_headers, looks_like_login_page, extract_state_after
 
 
@@ -189,4 +189,49 @@ def get_all_widgets(cookies: dict, csrf_token: str):
         headers=_sdui_headers(csrf_token),
         cookies=cookies,
         timeout=30,
+    )
+
+
+def _widget_edit_url(widget_id: str) -> str:
+    return f"{BASE_URL}/api/resources/{WIDGETS_RESOURCE}/records/{widget_id}/edit"
+
+
+def get_widget_record(widget_id: str, cookies: dict):
+    """Fetch a single widget record via the AdminJS edit endpoint.
+
+    GET on the record's ``/edit`` action returns ``{record: {params: {...}}}``
+    with the current field values — we read the live ``config`` from here right
+    before a save so we never clobber concurrent changes. Returns the raw
+    ``requests.Response``.
+    """
+    referer = f"/resources/{WIDGETS_RESOURCE}/records/{widget_id}/edit"
+    return requests.get(
+        _widget_edit_url(widget_id),
+        headers=get_headers(referer_path=referer),
+        cookies=cookies,
+        timeout=15,
+    )
+
+
+def save_widget_record(widget_id: str, fields: dict, cookies: dict, csrf_token: str):
+    """Persist widget field changes via the AdminJS edit endpoint.
+
+    AdminJS rebuilds the record from the submitted params, so ``fields`` must
+    carry every editable field (``name``, ``description``, ``status``,
+    ``widget_type``, ``config``) — with ``config`` already mutated. Sent
+    form-encoded, matching the admin UI's own edit submit. Returns the raw
+    ``requests.Response``.
+    """
+    referer = f"/resources/{WIDGETS_RESOURCE}/records/{widget_id}/edit"
+    headers = {
+        **get_headers(referer_path=referer),
+        "origin":       BASE_URL,
+        "x-csrf-token": csrf_token,
+    }
+    return requests.post(
+        _widget_edit_url(widget_id),
+        headers=headers,
+        cookies=cookies,
+        data=fields,
+        timeout=20,
     )

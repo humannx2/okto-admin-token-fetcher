@@ -9,7 +9,14 @@ import json
 
 import requests
 
-from clients.okto import fetch_csrf_token, get_screen_slots, get_all_widgets
+from clients.okto import (
+    fetch_csrf_token,
+    get_screen_slots,
+    get_all_widgets,
+    get_widget_record,
+    save_widget_record,
+)
+from config import SDUI_THEME_MAP, SDUI_THEME_TOKEN
 from http_utils import looks_like_login_page
 
 
@@ -79,6 +86,112 @@ def get_screen_detail(screen_id: str, cookies: dict):
     return {"screen_id": screen_id, "slots": slot_rows}, None, 200
 
 
+def update_widget(widget_id: str, edits: list, cookies: dict):
+    """Apply preview_url / deeplink edits to a widget's config and persist it.
+
+    ``edits`` is a list of ``{"path": [...], "value": "<new>"}`` for non-empty
+    inputs only. We re-fetch the live record first (so untouched fields and
+    other config values are preserved), set each path, then POST the whole
+    record back via the AdminJS edit endpoint.
+
+    Returns ``(result, error, status)``. ``result`` = ``{"widget_id",
+    "updated", "skipped"}`` where ``skipped`` lists paths that could not be
+    applied (bad path / stale config).
+    """
+    widget_id = (widget_id or "").strip()
+    if not widget_id:
+        return None, "widget_id is required.", 400
+    if not isinstance(edits, list) or not edits:
+        return None, "No edits to apply.", 400
+
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
+
+    record, error, status = _fetch_json(lambda: get_widget_record(widget_id, cookies))
+    if error:
+        return None, error, status
+
+    params = (record.get("record") or {}).get("params") or {}
+    raw_config = params.get("config")
+    try:
+        config = json.loads(raw_config) if isinstance(raw_config, str) else raw_config
+    except ValueError:
+        return None, "Widget config is not valid JSON; refusing to overwrite.", 502
+    if not isinstance(config, (dict, list)):
+        return None, "Widget config has an unexpected shape; refusing to overwrite.", 502
+
+    updated, skipped = 0, []
+    for edit in edits:
+        path = edit.get("path")
+        value = edit.get("value")
+        if not isinstance(path, list) or not path or not isinstance(value, str) or value == "":
+            skipped.append(path)
+            continue
+        if _apply_edit(config, path, value):
+            updated += 1
+        else:
+            skipped.append(path)
+
+    if updated == 0:
+        return None, "None of the edits could be applied (paths may be stale — refresh and retry).", 409
+
+    fields = {
+        "name":        params.get("name", ""),
+        "description": params.get("description", ""),
+        "status":      params.get("status", ""),
+        "widget_type": params.get("widget_type", ""),
+        "config":      json.dumps(config, ensure_ascii=False),
+    }
+
+    saved, error, status = _fetch_json(
+        lambda: save_widget_record(widget_id, fields, cookies, csrf_token)
+    )
+    if error:
+        return None, error, status
+
+    # AdminJS surfaces field-level problems on record.errors and a notice blob.
+    rec_errors = (saved.get("record") or {}).get("errors") or {}
+    notice = saved.get("notice") or {}
+    if rec_errors:
+        first = next(iter(rec_errors.values()), {})
+        msg = first.get("message") if isinstance(first, dict) else str(first)
+        return None, f"Save rejected: {msg or 'validation error'}", 422
+    if notice.get("type") == "error":
+        return None, f"Save rejected: {notice.get('message') or 'unknown error'}", 422
+
+    return {"widget_id": widget_id, "updated": updated, "skipped": skipped}, None, 200
+
+
+def _apply_edit(config, path: list, value: str) -> bool:
+    """Set ``value`` at ``path`` within ``config``. Returns False on a bad path.
+
+    Walks all but the last path element (each must exist and be the right
+    container type), then assigns ``value`` at the final key/index.
+    """
+    node = config
+    for step in path[:-1]:
+        if isinstance(step, int) and isinstance(node, list):
+            if step < 0 or step >= len(node):
+                return False
+            node = node[step]
+        elif isinstance(step, str) and isinstance(node, dict) and step in node:
+            node = node[step]
+        else:
+            return False
+
+    last = path[-1]
+    if isinstance(last, int) and isinstance(node, list):
+        if last < 0 or last >= len(node):
+            return False
+        node[last] = value
+        return True
+    if isinstance(last, str) and isinstance(node, dict) and last in node:
+        node[last] = value
+        return True
+    return False
+
+
 def _fetch_json(call):
     """Run an upstream call and interpret it like ``lookup_single_token``.
 
@@ -137,10 +250,161 @@ def _normalise_widget(widget) -> dict:
             config = raw_config
 
     return {
-        "id":          widget.get("id"),
-        "name":        widget.get("name"),
-        "description": widget.get("description"),
-        "status":      widget.get("status"),
-        "widget_type": widget.get("widget_type"),
-        "config":      config,
+        "id":             widget.get("id"),
+        "name":           widget.get("name"),
+        "description":    widget.get("description"),
+        "status":         widget.get("status"),
+        "widget_type":    widget.get("widget_type"),
+        "config":         config,
+        "preview_images": _collect_preview_images(config),
+        "editables":      _collect_editables(config),
+    }
+
+
+def _collect_editables(config) -> list:
+    """List the editable ``preview_url`` and navigation-route fields in a config.
+
+    Each entry is ``{kind, label, path, value}`` where ``path`` is a JSON-
+    serializable list of dict keys (str) / list indices (int) locating the
+    value inside the parsed config. The frontend renders one box per entry and
+    echoes ``path`` back on save so the backend mutates exactly that location.
+
+    - ``preview_url``: any ``data.bindings[].mappings["preview_url"]``.
+    - ``deeplink``: any ``data.commands.<key>[i]`` (or top-level
+      ``commands.<key>[i]``) whose action ``id == "navigation"`` -> ``data.route``.
+    """
+    out = []
+
+    def walk(node, path):
+        if not isinstance(node, dict):
+            return
+        data = node.get("data")
+        if isinstance(data, dict):
+            _collect_preview_editables(data, path + ["data"], out)
+            _collect_deeplink_editables(data.get("commands"), path + ["data", "commands"], out)
+        # A few components carry `commands` at the node level rather than under `data`.
+        _collect_deeplink_editables(node.get("commands"), path + ["commands"], out)
+
+        for key in ("child", "children"):
+            child = node.get(key)
+            if isinstance(child, list):
+                for i, c in enumerate(child):
+                    walk(c, path + [key, i])
+            elif isinstance(child, dict):
+                walk(child, path + [key])
+
+    walk(config, [])
+    return out
+
+
+def _collect_preview_editables(data: dict, base_path: list, out: list):
+    """Append preview_url editables found in a node's ``data.bindings``."""
+    bindings = data.get("bindings")
+    if not isinstance(bindings, list):
+        return
+    for i, binding in enumerate(bindings):
+        if not isinstance(binding, dict):
+            continue
+        mappings = binding.get("mappings")
+        if isinstance(mappings, dict) and isinstance(mappings.get("preview_url"), str):
+            out.append({
+                "kind":  "preview_url",
+                "label": "preview_url",
+                "path":  base_path + ["bindings", i, "mappings", "preview_url"],
+                "value": mappings["preview_url"],
+            })
+
+
+def _collect_deeplink_editables(commands, base_path: list, out: list):
+    """Append navigation-route editables found in a ``commands`` block."""
+    if not isinstance(commands, dict):
+        return
+    for cmd_key, actions in commands.items():
+        if not isinstance(actions, list):
+            continue
+        for i, action in enumerate(actions):
+            if not isinstance(action, dict) or action.get("id") != "navigation":
+                continue
+            adata = action.get("data")
+            if isinstance(adata, dict) and isinstance(adata.get("route"), str):
+                out.append({
+                    "kind":  "deeplink",
+                    "label": f"{cmd_key} route",
+                    "path":  base_path + [cmd_key, i, "data", "route"],
+                    "value": adata["route"],
+                })
+
+
+def _collect_preview_images(config) -> list:
+    """Extract renderable preview image URLs from a parsed widget config.
+
+    Walks the ``child``/``children`` component tree, scanning each node's
+    ``data.bindings[].mappings`` for image URL values. A value qualifies when
+    it starts with ``http`` or embeds a ``@{...}`` placeholder AND its key
+    looks image-ish (contains ``url``/``image``) — this is the same heuristic
+    used to discover the fields during planning, and it avoids pulling in
+    unrelated string mappings.
+
+    Returns a list (deduped by raw URL, order preserved) of::
+
+        {"raw": str, "themed": bool, "resolvable": bool,
+         "variants": [{"theme": "light"|"dark"|None, "url": str}]}
+
+    ``themed`` URLs (containing ``@{theme}``) expand into light/dark variants
+    via ``SDUI_THEME_MAP``. ``resolvable`` is False when a variant still
+    contains a ``@{...}`` placeholder (e.g. a second token like
+    ``@{base_tier}`` we don't resolve), so the frontend can list it as text
+    instead of trying to render a broken image.
+    """
+    raws = []
+    seen = set()
+
+    def is_image_value(key, value) -> bool:
+        if not isinstance(value, str) or not value.strip():
+            return False
+        k = key.lower() if isinstance(key, str) else ""
+        looks_url = value.startswith("http") or "@{" in value
+        return looks_url and ("url" in k or "image" in k or value.startswith("http"))
+
+    def walk(node):
+        if not isinstance(node, dict):
+            return
+        data = node.get("data") or {}
+        for binding in (data.get("bindings") or []):
+            if not isinstance(binding, dict):
+                continue
+            mappings = binding.get("mappings") or {}
+            if isinstance(mappings, dict):
+                for k, v in mappings.items():
+                    if is_image_value(k, v) and v not in seen:
+                        seen.add(v)
+                        raws.append(v)
+        for key in ("child", "children"):
+            child = node.get(key)
+            if isinstance(child, list):
+                for c in child:
+                    walk(c)
+            elif isinstance(child, dict):
+                walk(child)
+
+    walk(config)
+    return [_describe_preview_url(raw) for raw in raws]
+
+
+def _describe_preview_url(raw: str) -> dict:
+    """Classify a raw preview URL into themed/plain + resolved variants."""
+    if SDUI_THEME_TOKEN in raw:
+        variants = [
+            {"theme": theme, "url": raw.replace(SDUI_THEME_TOKEN, folder)}
+            for theme, folder in SDUI_THEME_MAP.items()
+        ]
+        resolvable = all("@{" not in v["url"] for v in variants)
+        return {"raw": raw, "themed": True, "resolvable": resolvable, "variants": variants}
+
+    resolvable = "@{" not in raw
+    return {
+        "raw":        raw,
+        "themed":     False,
+        "resolvable": resolvable,
+        "variants":   [{"theme": None, "url": raw}],
     }

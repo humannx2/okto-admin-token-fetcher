@@ -15,6 +15,25 @@ BASE_URL = "https://okto-admin.okto.tech"
 # screen/slot/widget actions as `/api/pages/SDUIPage?type=<action>`.
 SDUI_PAGE = "SDUIPage"
 
+# AdminJS resource id backing SDUI widgets. Widget records (including the
+# stringified `config` blob holding preview_urls and navigation routes) are
+# edited via the standard AdminJS action endpoints on this resource, e.g.
+# `/api/resources/engagement-service-widgets/records/<id>/edit`.
+WIDGETS_RESOURCE = "engagement-service-widgets"
+
+# Widget preview URLs sometimes embed a `@{theme}` placeholder (e.g.
+# `.../app_images/@{theme}/swap.png`). The mobile app substitutes the active
+# theme's asset-folder name at render time. These are the concrete folder
+# names the placeholder resolves to on the image CDN (verified: the bare
+# `light`/`dark` folders 403, `light_okto`/`dark_okto` serve 200).
+SDUI_THEME_MAP = {
+    "light": "light_okto",
+    "dark":  "dark_okto",
+}
+# The placeholder token the map above expands. Kept as a constant so the
+# extractor and any future writer agree on the exact spelling.
+SDUI_THEME_TOKEN = "@{theme}"
+
 # The labelled SDUI screens surfaced under the dashboard's "Alpha" tab. Kept
 # as a list of {label, screen_id} so operators can extend it without touching
 # the route/service layer. Labels are human-facing; screen_id is the UUID the
