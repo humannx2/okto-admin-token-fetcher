@@ -7,6 +7,13 @@ single-address lookups and a fan-out bulk mode with CSV / JSON export, plus a
 paired light/dark image-upload flow that pushes assets to the Okto admin's
 image bucket and returns the hosted URLs.
 
+It also ships an **Alpha** tab that browses the admin's Server-Driven UI
+(SDUI): it lists labelled SDUI screens, resolves each screen's slots and the
+widget tagged to every slot, renders the widget's `config` JSON, previews the
+widget images (including `@{theme}` light/dark variants) in a new tab, and lets
+you edit a widget's `preview_url`s, navigation deeplinks, and image
+`width`/`height` and save them back to the live widget record.
+
 The Okto admin UI itself is an [AdminJS](https://adminjs.co/) app sitting at
 `https://okto-admin.okto.tech`. There is no public, documented JSON API; this
 project reverse-engineers the calls the admin UI's React frontend makes
@@ -30,6 +37,7 @@ made on that user's behalf.
 - [Image upload design](#image-upload-design)
 - [Token enrichment (DEX Screener logo, deeplink, image copy)](#token-enrichment-dex-screener-logo-deeplink-image-copy)
 - [Banner generator](#banner-generator)
+- [Alpha SDUI browser and editor](#alpha-sdui-browser-and-editor)
 - [HTTP API reference](#http-api-reference)
 - [Frontend module map](#frontend-module-map)
 - [Configuration](#configuration)
@@ -86,19 +94,23 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 ├── config.py                    # Module-level constants (URLs, banner geometry, caps, regex)
 ├── http_utils.py                # Shared helpers: get_headers, looks_like_login_page, extract_state_after
 ├── clients/                     # Thin upstream HTTP clients (no Flask, no app context)
-│   ├── okto.py                  # Okto admin: list, audit log, CSRF, image POST
+│   ├── okto.py                  # Okto admin: list, audit log, CSRF, image POST,
+│   │                            #   SDUI screen/widget reads, widget-record edit
 │   └── dexscreener.py           # DEX Screener: token info + logo URL
 ├── services/                    # Orchestration over clients; returns plain Python data
 │   ├── token_lookup.py          # lookup_single_token + record normaliser
 │   ├── banner.py                # render_banner_png pipeline (Pillow composite + headline draw)
-│   └── image_upload.py          # upload_single_image + parallel light/dark fan-out
+│   ├── image_upload.py          # upload_single_image + parallel light/dark fan-out
+│   └── sdui.py                  # get_screen_detail, preview/editable extraction, update_widget
 ├── routes/                      # Flask blueprints, one per concern
 │   ├── __init__.py              # register_blueprints(app)
 │   ├── pages.py                 # GET /
 │   ├── tokens.py                # POST /api/lookup-token, /api/bulk-lookup-tokens
 │   ├── proxy.py                 # GET /api/proxy-image
 │   ├── banner.py                # GET /api/render-banner
-│   └── images.py                # POST /api/upload-token-image
+│   ├── images.py                # POST /api/upload-token-image
+│   └── alpha.py                 # GET /api/alpha/screens, POST /api/alpha/screen-detail,
+│                                #   POST /api/alpha/update-widget
 ├── okto_token_lookup.py         # Standalone CLI variant (single lookup, no Flask)
 ├── requirements.txt             # flask, flask-cors, requests, Pillow
 ├── static/
@@ -143,9 +155,11 @@ Out-of-scope by design:
   survives refreshes).
 - No background jobs. Every request is synchronous and bounded by request
   timeouts.
-- No write actions on token records. The only write action exposed is the
-  Image Upload flow, which pushes assets to the admin's image bucket — it
-  does not mutate any token or network record itself.
+- No write actions on token records. Two write surfaces exist, neither of
+  which mutates a token or network record: the Image Upload flow (pushes
+  assets to the admin's image bucket) and the Alpha tab's widget editor
+  (updates `preview_url`/deeplink/`width`/`height` inside an SDUI widget's
+  `config` via the AdminJS `engagement-service-widgets` edit endpoint).
 
 ---
 
@@ -179,22 +193,27 @@ flowchart LR
 Three logical layers:
 
 - **Presentation** — `static/index.html`. A single-page app with a sidebar
-  (cookie input, navigation, recent lookups) and four panels: Token Lookup,
-  Bulk Operations, Image Upload, Export (placeholder). UI state is in-memory
-  except Recent Lookups, which is mirrored to `localStorage`.
+  (cookie input, navigation, recent lookups) and panels: Token Lookup,
+  Bulk Operations, Image Upload, Alpha (SDUI), Export (placeholder). UI state
+  is in-memory except Recent Lookups, which is mirrored to `localStorage`.
 - **BFF / adapter** — the Flask package (`app.py` factory + `routes/`
-  blueprints + `services/` + `clients/`). Exposes six endpoints today:
+  blueprints + `services/` + `clients/`). Exposes nine endpoints today:
   - Read: `GET /` (`routes/pages.py`),
     `GET /api/proxy-image` (`routes/proxy.py`),
-    `GET /api/render-banner` (`routes/banner.py`)
-  - Write: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`
-    (`routes/tokens.py`), `POST /api/upload-token-image` (`routes/images.py`)
+    `GET /api/render-banner` (`routes/banner.py`),
+    `GET /api/alpha/screens` (`routes/alpha.py`)
+  - Write / POST: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`
+    (`routes/tokens.py`), `POST /api/upload-token-image` (`routes/images.py`),
+    `POST /api/alpha/screen-detail`, `POST /api/alpha/update-widget`
+    (`routes/alpha.py`)
 - **Upstream** — two external surfaces:
   - `https://okto-admin.okto.tech` — list (token search),
     getLogsForRecord (state-from-audit-log), v1/auth/csrf-token (CSRF
-    bootstrap for image upload), pages/OnBoard?type=image-upload (the
-    multipart asset upload, which writes to `images.okto.tech`). All
-    isolated in `clients/okto.py`.
+    bootstrap for image upload and widget edits), pages/OnBoard?type=image-upload
+    (the multipart asset upload, which writes to `images.okto.tech`),
+    pages/SDUIPage?type=get-screen-slots / get-all-widgets (SDUI reads), and
+    resources/engagement-service-widgets/records/<id>/edit (widget-config
+    write). All isolated in `clients/okto.py`.
   - `https://api.dexscreener.com` + `https://cdn.dexscreener.com` —
     optional, used only for the in-card token logo, the clipboard
     image-copy proxy, and the Banner Generator. No auth, no cookies.
@@ -778,6 +797,146 @@ removed entirely so the card doesn't keep an empty bottom padding.
 
 ---
 
+## Alpha SDUI browser and editor
+
+The **Alpha** tab (`#panel-alpha`) is a read-and-edit view over the Okto
+admin's **Server-Driven UI**. In SDUI, a client screen is not hard-coded in
+the app — the backend serves a tree of *slots*, each slot targets a *widget*,
+and each widget carries a stringified `config` JSON that fully describes what
+to render (images, text, `on_tap` navigation commands, dimensions, etc.). The
+Alpha tab lets an operator inspect that tree for a small set of curated
+screens and safely tweak the parts that change most often (image URLs,
+deeplinks, sizes) without opening the raw AdminJS forms.
+
+### Curated screens
+
+Rather than expose the whole SDUI catalogue, the tab pins two hand-labelled
+screens in `config.ALPHA_SCREENS`:
+
+```python
+ALPHA_SCREENS = [
+    {"label": "Header", "screen_id": "e06c0300-2999-4608-8be3-2cd840c24e05"},
+    {"label": "Body",   "screen_id": "6799ed69-2b0f-4812-8be1-8d8a403d76b8"},
+]
+```
+
+The list renders as clickable rows; **tapping a screen's name copies its
+`screen_id`** to the clipboard (via the same delegated `data-copy` handler
+used elsewhere) and loads its detail.
+
+### Decoded upstream contract
+
+Two SDUI reads and one AdminJS write back the tab. All three require the
+`okto-admin` cookie; the two POSTs also carry an `x-csrf-token` bootstrapped
+server-side (same mechanism as image upload — see
+[CSRF discovery](#csrf-discovery-the-interesting-part)).
+
+```
+POST /api/pages/SDUIPage?type=get-screen-slots   { screen_id }   -> slots[]
+POST /api/pages/SDUIPage?type=get-all-widgets     {}             -> widgets[]
+
+GET  /api/resources/engagement-service-widgets/records/<id>/edit -> full record
+POST /api/resources/engagement-service-widgets/records/<id>/edit  (form-encoded)
+     name, description, status, widget_type, config=<mutated JSON string>
+```
+
+`get-screen-slots` returns the screen's slots and, per slot, a `targeting`
+that names a `widget_id`. `get-all-widgets` returns the whole widget catalogue.
+The BFF indexes the catalogue by id and joins each slot's `widget_id` to its
+full widget so the frontend gets a self-contained tree in one round-trip.
+
+### Screen-detail resolution (`services/sdui.get_screen_detail`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SPA as Alpha panel
+    participant API as Flask /api/alpha/screen-detail
+    participant CSRF as GET /api/v1/auth/csrf-token
+    participant S as SDUIPage?type=get-screen-slots
+    participant W as SDUIPage?type=get-all-widgets
+
+    SPA->>API: POST { screen_id, session_cookie }
+    API->>CSRF: GET (with okto-admin cookie)
+    CSRF-->>API: { csrf }
+    par
+        API->>S: POST { screen_id }
+        S-->>API: slots[] (each -> targeting.widget_id)
+    and
+        API->>W: POST {}
+        W-->>API: widgets[]
+    end
+    API->>API: index widgets by id, then for each widget:<br/>parse config JSON, collect preview_images,<br/>collect editables (preview_url / deeplink / w-h)
+    API-->>SPA: { screen_id, slots:[{ ..., targeting:[{ widget:{ config, preview_images, editables } }] }] }
+    SPA->>SPA: render slots -> widgets -> config JSON + edit boxes
+```
+
+For every widget, `_normalise_widget` parses the stringified `config` and
+walks it twice:
+
+- `_collect_preview_images` finds every image URL and classifies it as a
+  plain S3 URL or an `@{theme}`-templated URL, resolving the template to its
+  `light_okto` / `dark_okto` variants (via `SDUI_THEME_MAP` /
+  `SDUI_THEME_TOKEN`) and attaching any `width` / `height` alongside.
+- `_collect_editables` records each editable field's `kind`
+  (`preview_url` | `deeplink` | dimension), a human label, the current
+  `value`, and — crucially — the JSON **path** (a list of keys/indices) back
+  to that value inside `config`. Deeplinks are the navigation routes pulled
+  out of `on_tap` command lists.
+
+### Image preview (new tab)
+
+When a screen's widgets carry any images, the detail toolbar shows a
+**Preview images (N)** button. It aggregates and de-dupes every
+`preview_url` across the screen's widgets and opens a **new browser tab** with
+a self-contained HTML document that renders:
+
+- **Direct images** — plain S3 URLs as `<img>` tiles.
+- **Themed images** — each `@{theme}` URL rendered as a light/dark pair
+  (`light_okto` + `dark_okto`) in a 2-column grid, mirroring the layout of the
+  Image Upload results.
+- **Unresolved images** — any URL with a placeholder we don't know how to
+  resolve is listed as plain text so nothing is silently dropped.
+
+Every tile/URL carries an inline copy button (`navigator.clipboard`).
+
+### Widget editing
+
+Under each widget the tab renders an edit block (`renderAlphaEdit`):
+
+- one text input per `preview_url`,
+- a compact, left-bordered **width / height** number group beneath each
+  `preview_url` (only when the config carries those dimensions),
+- one text input per **deeplink**.
+
+Each input shows the current value as its placeholder/tooltip and carries its
+JSON `path` on a `data-path` attribute. Saving is **per widget**:
+
+1. `saveAlphaWidget` gathers only the **non-empty** inputs — a blank box means
+   "leave this value untouched", so you can edit one field without disturbing
+   the rest.
+2. It POSTs `{ widget_id, session_cookie, edits:[{ path, value }] }` to
+   `/api/alpha/update-widget`.
+3. `services/sdui.update_widget` re-fetches the widget's current record,
+   parses `config`, and applies each edit by walking its `path`
+   (`_apply_edit`). Values are **type-coerced to match the existing value**
+   (`_coerce_like`), so `width`/`height` save as numbers rather than strings.
+4. It reconstructs the full record (`name`, `description`, `status`,
+   `widget_type`, mutated `config`) and POSTs it form-encoded to the AdminJS
+   `.../edit` endpoint with the CSRF token.
+5. On success the frontend re-loads that screen's detail so the boxes reflect
+   the persisted source of truth.
+
+### Refresh without a full reload
+
+The panel header has a spinner **refresh** button (`refreshAlpha`) that
+re-fetches the screen list and the currently-selected screen's detail in
+place. It never reloads the page — the button spins and disables while the
+fetch is in flight, then re-renders, so edits made elsewhere show up without
+losing scroll position or the current tab.
+
+---
+
 ## HTTP API reference
 
 All endpoints are JSON over HTTP. Errors come back as
@@ -927,6 +1086,121 @@ Response always carries `Cache-Control: no-store, must-revalidate` plus
 `Pragma: no-cache` / `Expires: 0` — banners are designed to always
 re-render so coord / template / copy iteration shows up immediately.
 
+### `GET /api/alpha/screens`
+
+Return the curated SDUI screens the Alpha tab pins (from
+`config.ALPHA_SCREENS`). No cookie required — this is static config.
+
+200 OK:
+```json
+{
+  "screens": [
+    { "label": "Header", "screen_id": "e06c0300-2999-4608-8be3-2cd840c24e05" },
+    { "label": "Body",   "screen_id": "6799ed69-2b0f-4812-8be1-8d8a403d76b8" }
+  ]
+}
+```
+
+### `POST /api/alpha/screen-detail`
+
+Resolve a screen into its slots, joined widgets, parsed `config`, preview
+images, and editable fields.
+
+Request:
+```json
+{
+  "screen_id": "e06c0300-2999-4608-8be3-2cd840c24e05",
+  "session_cookie": "s%3A..."
+}
+```
+
+200 OK (trimmed). Each slot carries a `targeting` **list**; every targeting
+entry joins its `widget_id` to the resolved widget (or `null` if the widget
+isn't in the catalogue):
+```jsonc
+{
+  "screen_id": "e06c0300-2999-4608-8be3-2cd840c24e05",
+  "slots": [
+    {
+      "id": "...", "slot_id": "...", "slot_name": "...",
+      "slot_description": "...", "status": "...",
+      "targeting": [
+        {
+          "id": "...", "widget_id": "...", "targeting_type": "...",
+          "targeted_value": "...", "status": "...", "weightage": 1,
+          "widget": {
+            "id": "...", "name": "...", "description": "...",
+            "status": "...", "widget_type": "...",
+            "config": { /* parsed widget config (or raw string if unparseable) */ },
+            "preview_images": [
+              { "raw": "https://images.okto.tech/.../a.png", "themed": false,
+                "resolvable": true,
+                "variants": [{ "theme": null, "url": "https://.../a.png" }] },
+              { "raw": "https://.../@{theme}/b.png", "themed": true,
+                "resolvable": true, "variants": [
+                  { "theme": "light", "url": "https://.../light_okto/b.png" },
+                  { "theme": "dark",  "url": "https://.../dark_okto/b.png" }
+                ] }
+            ],
+            "editables": [
+              { "kind": "preview_url", "label": "preview_url",
+                "path": ["child", 0, "data", "bindings", 0, "mappings", "preview_url"],
+                "value": "https://...", "dimensions": [
+                  { "label": "width",  "path": ["...", "mappings", "width"],  "value": 100 },
+                  { "label": "height", "path": ["...", "mappings", "height"], "value": 100 }
+                ] },
+              { "kind": "deeplink", "label": "on_tap route",
+                "path": ["...", "commands", "on_tap", 0, "data", "route"],
+                "value": "dcxgo://..." }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Errors: `400` (missing `screen_id` / `session_cookie`), `401` (session
+expired or expired-cookie login HTML), `502` (CSRF bootstrap failed, upstream
+network error, or non-JSON upstream response), or the upstream status passed
+through.
+
+### `POST /api/alpha/update-widget`
+
+Apply a set of path-scoped edits to one widget's `config` and save it back to
+the AdminJS `engagement-service-widgets` record.
+
+Request:
+```json
+{
+  "widget_id": "...",
+  "session_cookie": "s%3A...",
+  "edits": [
+    { "path": ["...", 0, "preview_url"], "value": "https://images.okto.tech/.../new.png" },
+    { "path": ["...", "width"], "value": "120" }
+  ]
+}
+```
+
+Empty-string `value`s are filtered out server-side (a blank box means "keep
+the existing value"). Each surviving edit is applied at its JSON `path` and
+type-coerced to match the existing value (so numeric dimensions persist as
+numbers). The whole live record is re-fetched first, so untouched config
+values are preserved.
+
+200 OK. `skipped` lists any paths that could not be applied (stale/bad path):
+```json
+{ "widget_id": "...", "updated": 2, "skipped": [] }
+```
+
+Errors: `400` (missing `widget_id` / `session_cookie`, `edits` not an array,
+or no non-empty edits), `401` (session expired), `409` (none of the edits
+could be applied — paths are stale, refresh and retry), `422` (AdminJS
+rejected the save with a field-level validation error), `502` (CSRF bootstrap
+failed, upstream network error, non-JSON response, or the config isn't valid
+JSON).
+
 ### `GET /`
 
 Serves `static/index.html`.
@@ -944,6 +1218,7 @@ Serves `static/index.html`.
 | Token Lookup panel | Single-address form, token card with avatar / deeplink / Generate banners CTA | `#panel-token-lookup` |
 | Bulk Operations panel | Textarea, file picker, results table, CSV/JSON download | `#panel-bulk` |
 | Image Upload panel | Base-name input, light + dark drop zones (side-by-side), results rows with Copy + Open | `#panel-image-upload` |
+| Alpha panel | Labelled SDUI screen list (tap-to-copy `screen_id`), refresh button, per-slot widget tree with config JSON, Preview-images button, per-widget preview_url / deeplink / width-height edit boxes | `#panel-alpha` |
 | Export panel | Placeholder | `#panel-export` |
 | `<script>` Cookie wiring | `cookieInput`, `isCookieValid`, `collapseCookie`, `expandCookie`, `updateCookieStatus` | top of script |
 | `<script>` Navigation | `switchPanel(name, el)` (accepts element to avoid `event.currentTarget`) | mid script |
@@ -953,6 +1228,7 @@ Serves `static/index.html`.
 | `<script>` Bulk lookup | `doBulkLookup`, `parseBulkAddresses`, `renderBulkResults`, file upload | bottom |
 | `<script>` Exports | `downloadBulkCsv`, `downloadBulkJson`, `downloadBlob`, `csvEscape` | bottom |
 | `<script>` Image upload | `validateImgBaseName`, `setImgFile`, `renderDropZone`, `wireDropZone`, `doImageUpload`, `renderImageResults` | bottom |
+| `<script>` Alpha (SDUI) | `loadAlphaScreens`, `renderAlphaScreens`, `selectAlphaScreen`, `renderAlphaDetail`, `collectAlphaPreviewImages`, `openAlphaImagePreview`, `renderAlphaEdit`, `saveAlphaWidget`, `refreshAlpha` | bottom |
 
 Conventions worth noting:
 
@@ -982,6 +1258,11 @@ All knobs live in [config.py](config.py):
 | Constant | Default | Meaning |
 |----------|---------|---------|
 | `BASE_URL` | `https://okto-admin.okto.tech` | Upstream root for the Okto admin API |
+| `SDUI_PAGE` | `SDUIPage` | AdminJS page name backing the SDUI reads (`get-screen-slots`, `get-all-widgets`) |
+| `WIDGETS_RESOURCE` | `engagement-service-widgets` | AdminJS resource id whose `/edit` action persists widget-config changes |
+| `SDUI_THEME_MAP` | `{ light: light_okto, dark: dark_okto }` | `@{theme}` → asset-folder expansion for themed preview images |
+| `SDUI_THEME_TOKEN` | `@{theme}` | The placeholder token expanded by `SDUI_THEME_MAP` |
+| `ALPHA_SCREENS` | `[{Header, ...}, {Body, ...}]` | Labelled SDUI screens the Alpha tab pins (extend without touching routes/services) |
 | `MAX_BULK` | `200` | Hard cap on bulk addresses per request |
 | `BULK_WORKERS` | `5` | Concurrent upstream calls during bulk fan-out |
 | `IMAGE_TYPE_LIGHT` | `app_images/light_defi_sdk_dcx` | Multipart `image-type` value for light-theme uploads |
@@ -1132,14 +1413,19 @@ Common follow-ups, with the right surfaces to touch:
 - **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all)
   because this tool is intended for `localhost` use. Lock it down if you
   ever reverse-proxy this onto a real domain.
-- **Limited write surface upstream.** Of the six endpoints, only
-  `/api/upload-token-image` writes to Okto — it pushes files into the
-  admin's image bucket (`images.okto.tech`). It does **not** mutate any
-  token, network, or user record. The worst it can do upstream is
-  overwrite a previously uploaded image at the same `<base>.png` path
-  under the hardcoded `app_images/<theme>_defi_sdk_dcx` prefixes.
-  `/api/proxy-image` and `/api/render-banner` fetch from DEX Screener
-  but don't carry any auth context.
+- **Limited write surface upstream.** Two of the nine endpoints write to
+  Okto. `/api/upload-token-image` pushes files into the admin's image bucket
+  (`images.okto.tech`); the worst it can do is overwrite a previously
+  uploaded image at the same `<base>.png` path under the hardcoded
+  `app_images/<theme>_defi_sdk_dcx` prefixes. `/api/alpha/update-widget`
+  writes to a single AdminJS `engagement-service-widgets` record — it
+  re-fetches the live record, mutates only the JSON paths named in the
+  request (`preview_url` / deeplink route / `width` / `height`) inside the
+  `config` blob, and posts the record back; it does **not** touch any token,
+  network, or user record, and blank inputs are dropped so an accidental
+  empty save is a no-op (`400`). Neither write mutates on-chain state.
+  `/api/proxy-image` and `/api/render-banner` fetch from DEX Screener but
+  don't carry any auth context.
 - **CSRF token handling.** The Okto admin requires `x-csrf-token` for
   state-changing requests. The BFF fetches it server-side via
   `/api/v1/auth/csrf-token` using the operator's session cookie; the token
