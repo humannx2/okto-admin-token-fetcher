@@ -1740,10 +1740,47 @@
     min-width: 0;
   }
   .alpha-edit-input {
-    font-family: var(--mono) !important;
-    font-size: 12px !important;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 9px 12px;
+    width: 100%;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    box-shadow: inset 0 1px 2px rgba(60,40,20,0.03);
   }
-  .alpha-edit-actions { display: flex; align-items: center; gap: 12px; }
+  .alpha-edit-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-dim);
+  }
+  .alpha-edit-input::placeholder { color: var(--text-dim); font-style: italic; }
+  /* Strip the native number spinners so width/height match the text boxes. */
+  .alpha-edit-dim-input::-webkit-outer-spin-button,
+  .alpha-edit-dim-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .alpha-edit-dim-input { -moz-appearance: textfield; appearance: textfield; }
+  .alpha-edit-dims {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    padding-left: 10px;
+    border-left: 2px solid var(--border);
+  }
+  .alpha-edit-dim { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+  .alpha-edit-dim-label {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .alpha-edit-dim-input {
+    flex: 0 0 90px;
+    width: 90px;
+    text-align: center;
+  }
+  .alpha-edit-actions { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
   .alpha-edit-status { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--text-muted); }
   .alpha-edit-status.ok   { color: var(--sage); }
   .alpha-edit-status.err  { color: var(--red); }
@@ -3039,7 +3076,18 @@
   function renderAlphaEdit(w) {
     const editables = Array.isArray(w.editables) ? w.editables : [];
     if (!editables.length) return "";
-    const rows = editables.map(e => `
+    const rows = editables.map(e => {
+      const dims = Array.isArray(e.dimensions) ? e.dimensions : [];
+      const dimsHtml = dims.length ? `
+        <div class="alpha-edit-dims">
+          ${dims.map(d => `
+            <label class="alpha-edit-dim">
+              <span class="alpha-edit-dim-label">${escapeHtml(d.label)}</span>
+              <input type="number" class="alpha-edit-input alpha-edit-dim-input" data-path="${escapeAttr(JSON.stringify(d.path))}"
+                     placeholder="${escapeAttr(String(d.value))}" title="current: ${escapeAttr(String(d.value))}" autocomplete="off" />
+            </label>`).join("")}
+        </div>` : "";
+      return `
       <div class="alpha-edit-row">
         <div class="alpha-edit-meta">
           <span class="alpha-badge ${e.kind === "deeplink" ? "meta" : "on"}">${escapeHtml(e.label || e.kind)}</span>
@@ -3047,7 +3095,9 @@
         </div>
         <input type="text" class="alpha-edit-input" data-path="${escapeAttr(JSON.stringify(e.path))}"
                placeholder="leave empty to keep current" autocomplete="off" spellcheck="false" />
-      </div>`).join("");
+        ${dimsHtml}
+      </div>`;
+    }).join("");
     return `
       <div class="alpha-edit" data-widget-id="${escapeAttr(w.id)}">
         <div class="alpha-json-head"><span>edit preview URLs &amp; deeplinks</span></div>

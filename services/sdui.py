@@ -167,7 +167,9 @@ def _apply_edit(config, path: list, value: str) -> bool:
     """Set ``value`` at ``path`` within ``config``. Returns False on a bad path.
 
     Walks all but the last path element (each must exist and be the right
-    container type), then assigns ``value`` at the final key/index.
+    container type), then assigns at the final key/index. The incoming value is
+    a string; it is coerced to match the type currently stored there so numeric
+    fields like ``width``/``height`` persist as numbers rather than strings.
     """
     node = config
     for step in path[:-1]:
@@ -184,12 +186,37 @@ def _apply_edit(config, path: list, value: str) -> bool:
     if isinstance(last, int) and isinstance(node, list):
         if last < 0 or last >= len(node):
             return False
-        node[last] = value
+        node[last] = _coerce_like(node[last], value)
         return True
     if isinstance(last, str) and isinstance(node, dict) and last in node:
-        node[last] = value
+        node[last] = _coerce_like(node[last], value)
         return True
     return False
+
+
+def _coerce_like(existing, value: str):
+    """Coerce a string ``value`` to the type of the ``existing`` value.
+
+    Keeps strings as strings (e.g. preview_url), and turns numeric fields
+    (width/height) back into int/float. Falls back to the raw string if the
+    input can't be parsed as the target numeric type.
+    """
+    if isinstance(existing, bool):
+        return value
+    if isinstance(existing, int):
+        try:
+            return int(value)
+        except ValueError:
+            try:
+                return float(value)
+            except ValueError:
+                return value
+    if isinstance(existing, float):
+        try:
+            return float(value)
+        except ValueError:
+            return value
+    return value
 
 
 def _fetch_json(call):
@@ -298,7 +325,12 @@ def _collect_editables(config) -> list:
 
 
 def _collect_preview_editables(data: dict, base_path: list, out: list):
-    """Append preview_url editables found in a node's ``data.bindings``."""
+    """Append preview_url editables found in a node's ``data.bindings``.
+
+    Each preview_url also carries the ``width``/``height`` from the same
+    ``mappings`` block (when present) as ``dimensions`` — these sit alongside
+    ``preview_url`` and describe the same component, so they're edited together.
+    """
     bindings = data.get("bindings")
     if not isinstance(bindings, list):
         return
@@ -307,11 +339,21 @@ def _collect_preview_editables(data: dict, base_path: list, out: list):
             continue
         mappings = binding.get("mappings")
         if isinstance(mappings, dict) and isinstance(mappings.get("preview_url"), str):
+            mappings_path = base_path + ["bindings", i, "mappings"]
+            dimensions = []
+            for dim in ("width", "height"):
+                if isinstance(mappings.get(dim), (int, float)) and not isinstance(mappings.get(dim), bool):
+                    dimensions.append({
+                        "label": dim,
+                        "path":  mappings_path + [dim],
+                        "value": mappings[dim],
+                    })
             out.append({
-                "kind":  "preview_url",
-                "label": "preview_url",
-                "path":  base_path + ["bindings", i, "mappings", "preview_url"],
-                "value": mappings["preview_url"],
+                "kind":       "preview_url",
+                "label":      "preview_url",
+                "path":       mappings_path + ["preview_url"],
+                "value":      mappings["preview_url"],
+                "dimensions": dimensions,
             })
 
 
