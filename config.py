@@ -43,6 +43,85 @@ ALPHA_SCREENS = [
     {"label": "Body",   "screen_id": "6799ed69-2b0f-4812-8be1-8d8a403d76b8"},
 ]
 
+# AdminJS resource id backing SDUI screens. New screens are created via the
+# resource-level `actions/new` endpoint (multipart form), which accepts
+# `name`, `description`, `status`, `tenantId`, and a stringified `config`.
+SCREENS_RESOURCE = "engagement-service-screens"
+
+# Tenants a screen can belong to (the `tenantId` FK on a screen record). Kept
+# as a labelled list so the bulk-create UI can offer a dropdown; extend as new
+# tenants appear. ``DEFAULT_SCREEN_TENANT_ID`` is the pre-selected value.
+SCREEN_TENANTS = [
+    {"label": "COINDCX", "tenant_id": "ee461674-3881-5896-9ea7-b93a92c553c1"},
+    {"label": "OKTO",    "tenant_id": "3c877819-3edf-4a57-82af-0ae5d0833eb6"},
+]
+DEFAULT_SCREEN_TENANT_ID = SCREEN_TENANTS[0]["tenant_id"]
+# Default `status` value for a freshly-created screen (matches the admin UI).
+DEFAULT_SCREEN_STATUS = "enable"
+# Status values offered by the bulk-screen-create dropdown.
+SCREEN_STATUSES = ["enable", "disable"]
+# Hard cap on how many screens one bulk-create request may attempt, plus the
+# upstream fan-out concurrency (mirrors the bulk-lookup tuning rationale).
+MAX_SCREEN_CREATE = 100
+SCREEN_CREATE_WORKERS = 5
+
+# Bulk widget creation. Widgets are created via the same AdminJS pattern as
+# screens (multipart `actions/new` on WIDGETS_RESOURCE) but carry no tenant —
+# only `name`, `description`, `status`, a blank `widget_type`, and a `config`.
+# Leaving `widget_type` blank skips the upstream template-schema validation
+# (a non-blank type like `spaced_box` forces `config` to match that template),
+# so the bulk creator accepts any well-formed config JSON.
+MAX_WIDGET_CREATE = 100
+DEFAULT_WIDGET_STATUS = "enable"
+# Status values offered by the bulk-widget-create dropdown. Matches the
+# enable/disable vocabulary used across engagement-service records.
+WIDGET_STATUSES = ["enable", "disable"]
+
+# Default SDUI config stamped onto every bulk-created widget. Per-row fields
+# (see WIDGET_ROW_FIELDS) are written into
+# data.bindings[0].mappings.custom_earnings_bottomsheet_config.
+DEFAULT_WIDGET_CONFIG = {
+    "id": "custom_earnings_bottomsheet",
+    "data": {
+        "bindings": [
+            {
+                "mappings": {
+                    "custom_earnings_bottomsheet_config": {
+                        "ticker": "",
+                        "imageUrl": "",
+                        "eventTime": "",
+                        "eventType": "",
+                        "buttonText": "Trade Now",
+                        "bodyImageUrl": "",
+                        "infoDeeplink": (
+                            "okto://sdui-bottom-sheet?screenId=us_perps_earning_info"
+                            "&height=800&headertext=Earnings%20info&crossbutton=true"
+                        ),
+                        "closeDeeplink": None,
+                        "buttonDeeplink": "",
+                    }
+                },
+                "source_type": "pre-filled",
+            }
+        ]
+    },
+}
+# Keys that vary per widget row (everything else stays as in DEFAULT_WIDGET_CONFIG).
+WIDGET_ROW_FIELDS = (
+    "ticker",
+    "imageUrl",
+    "eventTime",
+    "eventType",
+    "bodyImageUrl",
+    "buttonDeeplink",
+)
+# e.g. "22 May, 2:30AM" — day, short month, comma, h:mmAM/PM (no space before AM/PM).
+WIDGET_EVENT_TIME_RE = re.compile(
+    r"^(?:[1-9]|[12]\d|3[01]) "
+    r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), "
+    r"(?:[1-9]|1[0-2]):[0-5]\d(?:AM|PM)$"
+)
+
 # Maximum addresses we accept in a single bulk-lookup request.
 MAX_BULK = 200
 # Concurrency for the upstream fan-out in /api/bulk-lookup-tokens.

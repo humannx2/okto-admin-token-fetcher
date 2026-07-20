@@ -6,6 +6,7 @@ Mirrors the ``services/token_lookup.py`` contract — every entrypoint returns
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
@@ -15,8 +16,21 @@ from clients.okto import (
     get_all_widgets,
     get_widget_record,
     save_widget_record,
+    create_screen,
+    create_widget,
 )
-from config import SDUI_THEME_MAP, SDUI_THEME_TOKEN
+from config import (
+    SDUI_THEME_MAP,
+    SDUI_THEME_TOKEN,
+    DEFAULT_SCREEN_STATUS,
+    MAX_SCREEN_CREATE,
+    SCREEN_CREATE_WORKERS,
+    DEFAULT_WIDGET_STATUS,
+    MAX_WIDGET_CREATE,
+    DEFAULT_WIDGET_CONFIG,
+    WIDGET_ROW_FIELDS,
+    WIDGET_EVENT_TIME_RE,
+)
 from http_utils import looks_like_login_page
 
 
@@ -161,6 +175,288 @@ def update_widget(widget_id: str, edits: list, cookies: dict):
         return None, f"Save rejected: {notice.get('message') or 'unknown error'}", 422
 
     return {"widget_id": widget_id, "updated": updated, "skipped": skipped}, None, 200
+
+
+def bulk_create_screens(names, config, tenant_id, cookies,
+                        status: str = "", description: str = ""):
+    """Create one SDUI screen per name, all sharing the same ``config`` JSON.
+
+    ``config`` may be a Python dict/list or a JSON string — either way it is
+    normalised to a compact JSON string and sent identically for every screen.
+    Names are trimmed, blanks dropped, and duplicates removed (order preserved).
+    The fan-out mirrors ``bulk-lookup``: one CSRF fetch up front, then a small
+    thread pool issues the creates with per-name error isolation.
+
+    Returns ``(result, error, status)``. ``result`` is::
+
+        {"rows": [{"name", "ok", "id", "error", "status"}],
+         "count", "ok_count", "error_count"}
+
+    A top-level ``error`` (with 4xx/5xx status) is returned only for whole-batch
+    problems (no names, bad config, missing tenant, CSRF failure); individual
+    upstream failures surface as ``ok: false`` rows so partial success holds.
+    """
+    names = _normalise_names(names)
+    if not names:
+        return None, "No screen names provided.", 400
+    if len(names) > MAX_SCREEN_CREATE:
+        return None, f"Too many screens ({len(names)}); cap is {MAX_SCREEN_CREATE}.", 400
+
+    config_str, cfg_err = _normalise_config(config)
+    if cfg_err:
+        return None, cfg_err, 400
+
+    tenant_id = (tenant_id or "").strip()
+    if not tenant_id:
+        return None, "A tenant is required to create screens.", 400
+
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
+
+    base_fields = {
+        "description": description or "",
+        "status":      status or DEFAULT_SCREEN_STATUS,
+        "tenantId":    tenant_id,
+        "config":      config_str,
+    }
+
+    def create_one(name):
+        fields = {"name": name, **base_fields}
+        return _create_row(name, lambda: create_screen(fields, cookies, csrf_token))
+
+    with ThreadPoolExecutor(max_workers=SCREEN_CREATE_WORKERS) as pool:
+        rows = list(pool.map(create_one, names))
+
+    ok_count = sum(1 for r in rows if r["ok"])
+    return {
+        "rows":        rows,
+        "count":       len(rows),
+        "ok_count":    ok_count,
+        "error_count": len(rows) - ok_count,
+    }, None, 200
+
+
+def bulk_create_widgets(rows, cookies, status: str = "", description: str = ""):
+    """Create one SDUI widget per row, each with the earnings-bottomsheet config.
+
+    ``rows`` is a list of dicts carrying the per-widget overrides
+    (``ticker``, ``imageUrl``, ``eventTime``, ``eventType``, ``bodyImageUrl``,
+    ``buttonDeeplink``). The widget ``name`` is the trimmed ``ticker``. Every
+    other config key comes from ``DEFAULT_WIDGET_CONFIG``. ``widget_type`` is
+    left blank so upstream skips template-schema validation.
+
+    Returns ``(result, error, status)`` with the same shape as
+    ``bulk_create_screens``.
+    """
+    prepared, prep_err = _prepare_widget_rows(rows)
+    if prep_err:
+        return None, prep_err, 400
+
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
+
+    shared = {
+        "description": description or "",
+        "status":      status or DEFAULT_WIDGET_STATUS,
+        "widget_type": "",
+    }
+
+    def create_one(item):
+        fields = {
+            "name":   item["name"],
+            "config": item["config"],
+            **shared,
+        }
+        return _create_row(item["name"], lambda: create_widget(fields, cookies, csrf_token))
+
+    with ThreadPoolExecutor(max_workers=SCREEN_CREATE_WORKERS) as pool:
+        result_rows = list(pool.map(create_one, prepared))
+
+    ok_count = sum(1 for r in result_rows if r["ok"])
+    return {
+        "rows":        result_rows,
+        "count":       len(result_rows),
+        "ok_count":    ok_count,
+        "error_count": len(result_rows) - ok_count,
+    }, None, 200
+
+
+def _prepare_widget_rows(rows):
+    """Validate rows and stamp each into a full config JSON string.
+
+    Returns ``(prepared, error)`` where ``prepared`` is
+    ``[{"name", "config"}, ...]``.
+    """
+    if not isinstance(rows, list) or not rows:
+        return None, "No widget rows provided."
+    if len(rows) > MAX_WIDGET_CREATE:
+        return None, f"Too many widgets ({len(rows)}); cap is {MAX_WIDGET_CREATE}."
+
+    prepared, seen = [], set()
+    for i, raw in enumerate(rows):
+        if not isinstance(raw, dict):
+            return None, f"Row {i + 1} must be an object."
+
+        values = {}
+        for key in WIDGET_ROW_FIELDS:
+            val = raw.get(key, "")
+            if val is None:
+                val = ""
+            if not isinstance(val, str):
+                return None, f"Row {i + 1}: {key} must be a string."
+            values[key] = val.strip()
+
+        if not values["ticker"]:
+            return None, f"Row {i + 1}: ticker is required (used as the widget name)."
+        if values["ticker"] in seen:
+            return None, f"Duplicate ticker '{values['ticker']}' — each widget name must be unique."
+        seen.add(values["ticker"])
+
+        if not values["eventTime"]:
+            return None, f"Row {i + 1} ({values['ticker']}): eventTime is required."
+        if not WIDGET_EVENT_TIME_RE.match(values["eventTime"]):
+            return None, (
+                f"Row {i + 1} ({values['ticker']}): eventTime must look like "
+                f"'22 May, 2:30AM' (got '{values['eventTime']}')."
+            )
+
+        for key in ("imageUrl", "eventType", "bodyImageUrl", "buttonDeeplink"):
+            if not values[key]:
+                return None, f"Row {i + 1} ({values['ticker']}): {key} is required."
+
+        config = _build_widget_config(values)
+        prepared.append({
+            "name":   values["ticker"],
+            "config": json.dumps(config, ensure_ascii=False),
+        })
+
+    return prepared, None
+
+
+def _build_widget_config(values: dict) -> dict:
+    """Deep-copy DEFAULT_WIDGET_CONFIG and apply the per-row field overrides."""
+    config = json.loads(json.dumps(DEFAULT_WIDGET_CONFIG))
+    try:
+        block = config["data"]["bindings"][0]["mappings"]["custom_earnings_bottomsheet_config"]
+    except (KeyError, IndexError, TypeError) as e:
+        raise RuntimeError("DEFAULT_WIDGET_CONFIG is missing the expected mappings path") from e
+    for key in WIDGET_ROW_FIELDS:
+        block[key] = values[key]
+    return config
+
+
+def _normalise_names(names) -> list:
+    """Trim, drop blanks, and dedupe screen names while preserving order."""
+    if not isinstance(names, list):
+        return []
+    seen, out = set(), []
+    for n in names:
+        if not isinstance(n, str):
+            continue
+        name = n.strip()
+        if name and name not in seen:
+            seen.add(name)
+            out.append(name)
+    return out
+
+
+def _normalise_config(config):
+    """Coerce a dict/list or JSON string into a compact JSON string.
+
+    Returns ``(config_str, error)``. A dict/list is serialised directly; a
+    string is validated by round-tripping through ``json.loads`` so we never
+    POST a malformed ``config`` blob that the mobile clients can't parse.
+    """
+    if isinstance(config, (dict, list)):
+        return json.dumps(config, ensure_ascii=False), None
+    if isinstance(config, str):
+        text = config.strip()
+        if not text:
+            return None, "Config JSON is required."
+        try:
+            parsed = json.loads(text)
+        except ValueError as e:
+            return None, f"Config is not valid JSON: {str(e)}"
+        return json.dumps(parsed, ensure_ascii=False), None
+    return None, "Config must be a JSON object/array or a JSON string."
+
+
+def _create_row(name: str, call):
+    """Run one create call and shape it into a per-name result row."""
+    try:
+        resp = call()
+    except requests.exceptions.RequestException as e:
+        return {"name": name, "ok": False, "id": None,
+                "error": f"Network error: {str(e)}", "status": 502}
+
+    if resp.status_code == 401 or looks_like_login_page(resp):
+        return {"name": name, "ok": False, "id": None,
+                "error": "Session expired. Please update your cookie.", "status": 401}
+
+    if resp.status_code not in (200, 201):
+        return {"name": name, "ok": False, "id": None,
+                "error": f"Upstream returned {resp.status_code}", "status": resp.status_code}
+
+    try:
+        data = resp.json()
+    except ValueError:
+        return {"name": name, "ok": False, "id": None,
+                "error": "Upstream returned a non-JSON response.", "status": 502}
+
+    record = data.get("record") or {}
+    base_error = record.get("baseError") or {}
+    errors = record.get("errors") or {}
+    notice = data.get("notice") or {}
+
+    # AdminJS spreads the failure across three places; prefer the most
+    # descriptive. `baseError.message` carries the real upstream validation
+    # detail (e.g. widget config-vs-template mismatches); `errors` is often
+    # just a generic per-field "Invalid".
+    base_msg = base_error.get("message") if isinstance(base_error, dict) else None
+    if base_msg or errors or notice.get("type") == "error":
+        if base_msg:
+            msg = base_msg
+        elif errors:
+            first = next(iter(errors.values()), {})
+            msg = first.get("message") if isinstance(first, dict) else str(first)
+        else:
+            msg = notice.get("message")
+        return {"name": name, "ok": False, "id": None,
+                "error": f"Rejected: {_one_line(msg) or 'validation error'}", "status": 422}
+
+    return {"name": name, "ok": True,
+            "id": _extract_new_id(record.get("params")),
+            "error": None, "status": 200}
+
+
+def _one_line(msg, cap: int = 300) -> str:
+    """Collapse a multi-line upstream error into a single capped line."""
+    if not msg:
+        return ""
+    text = " ".join(str(msg).split())
+    return text if len(text) <= cap else text[:cap - 1] + "…"
+
+
+def _extract_new_id(params):
+    """Pull the freshly-created screen id out of an AdminJS create response.
+
+    On create, AdminJS returns the new id spread across numeric string keys
+    (``{"0": "c", "1": "2", ...}``) rather than a single ``id`` field, so we
+    reassemble it. Falls back to a plain ``id`` field if one is present.
+    """
+    if not isinstance(params, dict):
+        return None
+    direct = params.get("id")
+    if isinstance(direct, str) and direct.strip():
+        return direct
+    chars, i = [], 0
+    while str(i) in params:
+        chars.append(str(params[str(i)]))
+        i += 1
+    joined = "".join(chars).strip()
+    return joined or None
 
 
 def _apply_edit(config, path: list, value: str) -> bool:

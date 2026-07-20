@@ -329,6 +329,41 @@
     color: #faf6ec;
   }
 
+  /* Alpha submenu: replaces the main Tools list while open */
+  .nav-submenu {
+    display: none;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .nav-submenu.open { display: flex; }
+  .tools-nav.collapsed { display: none; }
+  .nav-back {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px 10px;
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
+    border-radius: 8px;
+    transition: color .15s, background .15s;
+  }
+  .nav-back:hover { color: var(--text); background: var(--surface2); }
+  .nav-submenu-label {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 13px;
+    color: var(--accent);
+    padding: 2px 14px 8px;
+  }
+  .nav-item.nav-sub {
+    padding-left: 18px;
+    font-size: 13px;
+  }
+
   .nav-icon {
     width: 16px; height: 16px;
     opacity: 0.75;
@@ -1606,6 +1641,159 @@
     padding: 2px 4px;
   }
 
+  /* Alpha — bulk screen creator */
+  .alpha-create {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+  .alpha-create[open] { border-color: var(--border-bright); }
+  .alpha-create-summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    cursor: pointer;
+    list-style: none;
+    background: var(--surface2);
+  }
+  .alpha-create-summary::-webkit-details-marker { display: none; }
+  .alpha-create-title { font-family: var(--serif); font-size: 18px; color: var(--text); }
+  .alpha-create-title em { color: var(--accent); font-style: italic; }
+  .alpha-create-hint { font-family: var(--sans); font-size: 12px; color: var(--text-muted); }
+  .alpha-create-chevron { margin-left: auto; transition: transform .18s ease; color: var(--text-muted); flex: 0 0 auto; }
+  .alpha-create[open] .alpha-create-chevron { transform: rotate(180deg); }
+  .alpha-create-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .panel-body > .alpha-create-body {
+    border-top: none;
+    padding: 0;
+  }
+  .alpha-create-grid { display: flex; gap: 14px; }
+  .alpha-create-grid .field { flex: 1; min-width: 0; }
+  .alpha-create-grid textarea { height: 150px; }
+  .alpha-create-meta-row { display: flex; gap: 12px; align-items: flex-end; }
+  .alpha-create-meta-row .field { flex: 0 0 200px; }
+  .alpha-create-desc-field { flex: 1 1 auto !important; }
+  .alpha-select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 13px 16px;
+    width: 100%;
+    cursor: pointer;
+    transition: all .18s ease;
+    box-shadow: inset 0 1px 2px rgba(60,40,20,0.03);
+  }
+  .alpha-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+  .alpha-create-actions { display: flex; align-items: center; gap: 14px; }
+  .alpha-create-status { font-family: var(--sans); font-size: 12.5px; font-weight: 500; }
+  .alpha-create-status.ok { color: var(--sage); }
+  .alpha-create-status.err { color: var(--red); }
+  .alpha-create-status.warn { color: var(--plum); }
+  .alpha-create-results { display: flex; flex-direction: column; gap: 6px; }
+  .alpha-create-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--bg);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .alpha-create-row .cr-name { color: var(--text); font-weight: 600; }
+  .alpha-create-row .cr-id { color: var(--text-muted); word-break: break-all; }
+  .alpha-create-row .cr-err { color: var(--red); word-break: break-word; }
+  .alpha-create-row .cr-badge {
+    flex: 0 0 auto;
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .alpha-create-row .cr-badge.ok  { color: var(--sage); background: var(--sage-dim); }
+  .alpha-create-row .cr-badge.err { color: var(--red);  background: var(--red-dim); }
+  .alpha-create-row .spacer { flex: 1; }
+
+  .alpha-widget-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .alpha-widget-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    min-width: 960px;
+  }
+  .alpha-widget-table th {
+    text-align: left;
+    padding: 10px 10px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-soft);
+    white-space: nowrap;
+  }
+  .alpha-th-hint {
+    font-weight: 500;
+    color: var(--text-muted);
+    text-transform: none;
+  }
+  .alpha-widget-table td {
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .alpha-widget-table tr:last-child td { border-bottom: none; }
+  .alpha-widget-table .aw-idx {
+    color: var(--text-muted);
+    text-align: center;
+    width: 28px;
+  }
+  .alpha-widget-table input[type="text"] {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    border-radius: 8px;
+  }
+  .alpha-widget-table .aw-remove {
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .alpha-widget-table .aw-remove:hover { color: var(--red); border-color: var(--red); }
+
+  @media (max-width: 720px) {
+    .alpha-create-grid { flex-direction: column; }
+    .alpha-create-meta-row { flex-wrap: wrap; }
+    .alpha-create-meta-row .field { flex: 1 1 160px; }
+  }
+
   .alpha-detail {
     flex: 1;
     min-width: 0;
@@ -1824,21 +2012,21 @@
 
     <div>
       <div class="section-label"><em>Tools</em></div>
-      <nav>
-        <div class="nav-item active" onclick="switchPanel('token-lookup', this)">
+      <nav class="tools-nav" id="toolsNav">
+        <div class="nav-item active" data-panel="token-lookup" onclick="switchPanel('token-lookup', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l3.5 3.5"/>
           </svg>
           Token Lookup
           <span class="nav-badge">v2.1</span>
         </div>
-        <div class="nav-item" onclick="switchPanel('bulk', this)">
+        <div class="nav-item" data-panel="bulk" onclick="switchPanel('bulk', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2" y="3" width="12" height="2" rx="1"/><rect x="2" y="7" width="12" height="2" rx="1"/><rect x="2" y="11" width="8" height="2" rx="1"/>
           </svg>
           Bulk Token Lookup
         </div>
-        <div class="nav-item" onclick="switchPanel('image-upload', this)">
+        <div class="nav-item" data-panel="image-upload" onclick="switchPanel('image-upload', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2" y="3" width="12" height="10" rx="1.5"/>
             <circle cx="6" cy="7" r="1.25"/>
@@ -1846,19 +2034,49 @@
           </svg>
           SDUI Image Upload
         </div>
-        <div class="nav-item" onclick="switchPanel('alpha', this)">
+        <div class="nav-item" onclick="openAlphaMenu()">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>
             <path d="M2.5 6.5h11"/><path d="M6.5 6.5v7"/>
           </svg>
           Alpha
           <span class="nav-badge">SDUI</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="margin-left:auto;opacity:.7;">
+            <path d="M6 4l4 4-4 4"/>
+          </svg>
         </div>
-        <div class="nav-item" onclick="switchPanel('export', this)">
+        <div class="nav-item" data-panel="export" onclick="switchPanel('export', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M8 2v8m-3-3l3 3 3-3"/><path d="M3 12h10"/>
           </svg>
           Export
+        </div>
+      </nav>
+      <nav class="nav-submenu" id="alphaSubNav" aria-label="Alpha submenu">
+        <div class="nav-back" onclick="closeAlphaMenu()">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 4l-4 4 4 4"/></svg>
+          Back to Tools
+        </div>
+        <div class="nav-submenu-label">Alpha · SDUI</div>
+        <div class="nav-item nav-sub" data-panel="alpha-screens" onclick="switchPanel('alpha-screens', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>
+            <path d="M2.5 6.5h11"/><path d="M6.5 6.5v7"/>
+          </svg>
+          Screens
+        </div>
+        <div class="nav-item nav-sub" data-panel="alpha-create-screens" onclick="switchPanel('alpha-create-screens', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="10" height="10" rx="1.5"/><path d="M8 5.5v5M5.5 8h5"/>
+          </svg>
+          Bulk create screens
+        </div>
+        <div class="nav-item nav-sub" data-panel="alpha-create-widgets" onclick="switchPanel('alpha-create-widgets', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="2.5" width="5" height="5" rx="1"/><rect x="8.5" y="2.5" width="5" height="5" rx="1"/>
+            <rect x="2.5" y="8.5" width="5" height="5" rx="1"/><rect x="8.5" y="8.5" width="5" height="5" rx="1"/>
+          </svg>
+          Bulk create widgets
         </div>
       </nav>
     </div>
@@ -2052,12 +2270,11 @@
       </div>
     </div>
 
-    <!-- Export Panel -->
-    <!-- Alpha SDUI Panel -->
-    <div class="panel" id="panel-alpha">
+    <!-- Alpha · Screens (browse) -->
+    <div class="panel" id="panel-alpha-screens">
       <div class="panel-header">
         <div>
-          <h2><em>Alpha</em> SDUI</h2>
+          <h2><em>Screens</em></h2>
           <p>Browse labelled SDUI screens, their slots, and the widget JSON tagged to each slot.</p>
         </div>
         <button type="button" class="secondary alpha-refresh-btn" id="alphaRefreshBtn" onclick="refreshAlpha()" title="Reload screens and the selected screen's slots">
@@ -2068,12 +2285,10 @@
         </button>
       </div>
       <div class="panel-body">
-
         <div class="error-banner" id="alphaErrorBanner">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3m0 2.5v.5"/></svg>
           <span id="alphaErrorText"></span>
         </div>
-
         <div class="alpha-layout">
           <div class="alpha-screens">
             <div class="section-label"><em>Screens</em></div>
@@ -2082,7 +2297,6 @@
             </div>
             <div class="alpha-note">Tap a name to copy its screen&nbsp;ID.</div>
           </div>
-
           <div class="alpha-detail" id="alphaDetail">
             <div class="empty-state" id="alphaEmptyState">
               <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
@@ -2092,7 +2306,98 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
 
+    <!-- Alpha · Bulk create screens -->
+    <div class="panel" id="panel-alpha-create-screens">
+      <div class="panel-header">
+        <div>
+          <h2><em>Bulk create</em> screens</h2>
+          <p>One shared config JSON + a list of names → one screen per name.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="alpha-create-body" style="padding:0;border:none;">
+          <div class="alpha-create-grid">
+            <div class="field">
+              <label for="alphaCreateConfig">Shared config (JSON) — applied to every screen</label>
+              <textarea id="alphaCreateConfig" spellcheck="false" placeholder='{"id": "column", "data": {}, "children": []}'></textarea>
+            </div>
+            <div class="field">
+              <label for="alphaCreateNames">Screen names — one per line</label>
+              <textarea id="alphaCreateNames" spellcheck="false" placeholder="my_screen_one&#10;my_screen_two&#10;my_screen_three"></textarea>
+            </div>
+          </div>
+          <div class="alpha-create-meta-row">
+            <div class="field">
+              <label for="alphaCreateTenant">Tenant</label>
+              <select id="alphaCreateTenant" class="alpha-select"></select>
+            </div>
+            <div class="field">
+              <label for="alphaCreateStatus">Status</label>
+              <select id="alphaCreateStatus" class="alpha-select"></select>
+            </div>
+            <div class="field alpha-create-desc-field">
+              <label for="alphaCreateDesc">Description (optional)</label>
+              <input type="text" id="alphaCreateDesc" autocomplete="off" placeholder="applied to every created screen" />
+            </div>
+          </div>
+          <div class="alpha-create-actions">
+            <button type="button" id="alphaCreateBtn" onclick="doAlphaCreateScreens()">Create screens</button>
+            <span class="alpha-create-status" id="alphaCreateStatusMsg"></span>
+          </div>
+          <div class="alpha-create-results" id="alphaCreateResults"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alpha · Bulk create widgets -->
+    <div class="panel" id="panel-alpha-create-widgets">
+      <div class="panel-header">
+        <div>
+          <h2><em>Bulk create</em> widgets</h2>
+          <p>Each row fills ticker / images / event fields into the shared <em>custom_earnings_bottomsheet</em> config. Widget name = ticker. Type left blank.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="alpha-create-body" style="padding:0;border:none;">
+          <div class="alpha-create-meta-row">
+            <div class="field">
+              <label for="alphaWidgetStatus">Status</label>
+              <select id="alphaWidgetStatus" class="alpha-select"></select>
+            </div>
+            <div class="field alpha-create-desc-field">
+              <label for="alphaWidgetDesc">Description (optional)</label>
+              <input type="text" id="alphaWidgetDesc" autocomplete="off" placeholder="applied to every created widget" />
+            </div>
+          </div>
+
+          <div class="alpha-widget-table-wrap">
+            <table class="alpha-widget-table" id="alphaWidgetTable">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Ticker <span class="alpha-th-hint">= name</span></th>
+                  <th>Logo</th>
+                  <th>Event Time <span class="alpha-th-hint">22 May, 2:30AM</span></th>
+                  <th>Event Type</th>
+                  <th>Bottomsheet</th>
+                  <th>Deeplink</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="alphaWidgetRows"></tbody>
+            </table>
+          </div>
+
+          <div class="alpha-create-actions">
+            <button type="button" class="secondary" onclick="addAlphaWidgetRow()">+ Add row</button>
+            <button type="button" id="alphaWidgetBtn" onclick="doAlphaCreateWidgets()">Create widgets</button>
+            <span class="alpha-create-status" id="alphaWidgetStatusMsg"></span>
+          </div>
+          <div class="alpha-create-results" id="alphaWidgetResults"></div>
+        </div>
       </div>
     </div>
 
@@ -2238,17 +2543,49 @@
   });
 
   // Nav
+  const ALPHA_PANELS = new Set([
+    "alpha-screens",
+    "alpha-create-screens",
+    "alpha-create-widgets",
+  ]);
+
+  function openAlphaMenu(preferredPanel) {
+    const tools = document.getElementById("toolsNav");
+    const sub = document.getElementById("alphaSubNav");
+    if (tools) tools.classList.add("collapsed");
+    if (sub) sub.classList.add("open");
+    switchPanel(preferredPanel || "alpha-screens");
+  }
+
+  function closeAlphaMenu() {
+    const tools = document.getElementById("toolsNav");
+    const sub = document.getElementById("alphaSubNav");
+    if (sub) sub.classList.remove("open");
+    if (tools) tools.classList.remove("collapsed");
+    switchPanel("token-lookup");
+  }
+
   function switchPanel(name, el) {
     document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
     document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
     const panel = document.getElementById("panel-" + name);
     if (panel) panel.classList.add("active");
 
-    // Prefer the explicit element (from inline onclick), then fall back to the
-    // live click event, then to a nav item whose onclick references this name.
+    // Alpha detail pages live under the collapsed-main / submenu UX.
+    const tools = document.getElementById("toolsNav");
+    const sub = document.getElementById("alphaSubNav");
+    if (ALPHA_PANELS.has(name)) {
+      if (tools) tools.classList.add("collapsed");
+      if (sub) sub.classList.add("open");
+    } else if (tools && tools.classList.contains("collapsed") && !ALPHA_PANELS.has(name)) {
+      // Leaving Alpha for a top-level tool restores the main menu.
+      if (sub) sub.classList.remove("open");
+      tools.classList.remove("collapsed");
+    }
+
     const target = el
-      || (typeof event !== "undefined" && event && event.currentTarget)
-      || document.querySelector(`.nav-item[onclick*="'${name}'"]`);
+      || document.querySelector(`.nav-item[data-panel="${name}"]`)
+      || (typeof event !== "undefined" && event && event.currentTarget);
     if (target && target.classList) target.classList.add("active");
   }
 
@@ -3318,6 +3655,301 @@
   }
 
   loadAlphaScreens();
+
+  // ── Alpha bulk creators (screens + widgets) ──────
+  const alphaCreateNamesEl = document.getElementById("alphaCreateNames");
+  const alphaCreateBtn      = document.getElementById("alphaCreateBtn");
+  const alphaWidgetBtn      = document.getElementById("alphaWidgetBtn");
+  const WIDGET_ROW_KEYS = ["ticker", "imageUrl", "eventTime", "eventType", "bodyImageUrl", "buttonDeeplink"];
+  // Mirrors config.WIDGET_EVENT_TIME_RE — e.g. "22 May, 2:30AM"
+  const WIDGET_EVENT_TIME_RE = /^(?:[1-9]|[12]\d|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), (?:[1-9]|1[0-2]):[0-5]\d(?:AM|PM)$/;
+
+  function parseNameLines(el) {
+    return (el?.value || "")
+      .split("\n")
+      .map(s => s.trim())
+      .filter(Boolean);
+  }
+
+  function dedupePreserve(arr) {
+    const seen = new Set(); const out = [];
+    arr.forEach(x => { if (!seen.has(x)) { seen.add(x); out.push(x); } });
+    return out;
+  }
+
+  function updateAlphaCreateCount() {
+    if (!alphaCreateBtn) return;
+    const n = dedupePreserve(parseNameLines(alphaCreateNamesEl)).length;
+    alphaCreateBtn.textContent = n ? `Create ${n} screen${n === 1 ? "" : "s"}` : "Create screens";
+  }
+
+  function updateAlphaWidgetCount() {
+    if (!alphaWidgetBtn) return;
+    const n = document.querySelectorAll("#alphaWidgetRows tr").length;
+    alphaWidgetBtn.textContent = n ? `Create ${n} widget${n === 1 ? "" : "s"}` : "Create widgets";
+  }
+
+  function addAlphaWidgetRow(prefill) {
+    const tbody = document.getElementById("alphaWidgetRows");
+    if (!tbody) return;
+    const tr = document.createElement("tr");
+    const idx = tbody.children.length + 1;
+    const vals = prefill || {};
+    const placeholders = {
+      ticker: "Ticker",
+      imageUrl: "Logo URL",
+      eventTime: "22 May, 2:30AM",
+      eventType: "Event Type",
+      bodyImageUrl: "Bottomsheet URL",
+      buttonDeeplink: "Deeplink",
+    };
+    tr.innerHTML = `
+      <td class="aw-idx">${idx}</td>
+      ${WIDGET_ROW_KEYS.map(k => `
+        <td><input type="text" data-field="${k}" value="${escapeAttr(vals[k] || "")}"
+                   placeholder="${escapeAttr(placeholders[k] || k)}" autocomplete="off" /></td>`).join("")}
+      <td><button type="button" class="aw-remove" title="Remove row" onclick="removeAlphaWidgetRow(this)">×</button></td>`;
+    tbody.appendChild(tr);
+    renumberAlphaWidgetRows();
+    updateAlphaWidgetCount();
+  }
+
+  function removeAlphaWidgetRow(btn) {
+    const tbody = document.getElementById("alphaWidgetRows");
+    if (!tbody || tbody.children.length <= 1) return;
+    btn.closest("tr")?.remove();
+    renumberAlphaWidgetRows();
+    updateAlphaWidgetCount();
+  }
+
+  function renumberAlphaWidgetRows() {
+    document.querySelectorAll("#alphaWidgetRows tr").forEach((tr, i) => {
+      const idx = tr.querySelector(".aw-idx");
+      if (idx) idx.textContent = String(i + 1);
+    });
+  }
+
+  function collectAlphaWidgetRows() {
+    const rows = [];
+    document.querySelectorAll("#alphaWidgetRows tr").forEach(tr => {
+      const row = {};
+      WIDGET_ROW_KEYS.forEach(k => {
+        row[k] = (tr.querySelector(`input[data-field="${k}"]`)?.value || "").trim();
+      });
+      rows.push(row);
+    });
+    return rows;
+  }
+
+  function validateAlphaWidgetRowsClient(rows) {
+    if (!rows.length) return "Add at least one widget row.";
+    const seen = new Set();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.ticker) return `Row ${i + 1}: ticker is required.`;
+      if (seen.has(r.ticker)) return `Duplicate ticker '${r.ticker}'.`;
+      seen.add(r.ticker);
+      if (!r.eventTime) return `Row ${i + 1} (${r.ticker}): eventTime is required.`;
+      if (!WIDGET_EVENT_TIME_RE.test(r.eventTime)) {
+        return `Row ${i + 1} (${r.ticker}): eventTime must look like '22 May, 2:30AM'.`;
+      }
+      for (const k of ["imageUrl", "eventType", "bodyImageUrl", "buttonDeeplink"]) {
+        if (!r[k]) return `Row ${i + 1} (${r.ticker}): ${k} is required.`;
+      }
+    }
+    return null;
+  }
+
+  async function loadAlphaCreateOptions() {
+    const sel = document.getElementById("alphaCreateTenant");
+    const statusEl = document.getElementById("alphaCreateStatus");
+    const widgetStatusEl = document.getElementById("alphaWidgetStatus");
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/create-options`);
+      const data = await resp.json();
+      if (sel && Array.isArray(data.tenants)) {
+        const preferredTenant = data.default_tenant_id || data.tenants[0]?.tenant_id;
+        sel.innerHTML = data.tenants
+          .map(t => `<option value="${escapeAttr(t.tenant_id)}"${t.tenant_id === preferredTenant ? " selected" : ""}>${escapeHtml(t.label)}</option>`)
+          .join("");
+      }
+      if (statusEl) {
+        const statuses = Array.isArray(data.screen_statuses) && data.screen_statuses.length
+          ? data.screen_statuses
+          : ["enable", "disable"];
+        const preferred = data.default_status || "enable";
+        statusEl.innerHTML = statuses
+          .map(s => `<option value="${escapeAttr(s)}"${s === preferred ? " selected" : ""}>${escapeHtml(s)}</option>`)
+          .join("");
+      }
+      if (widgetStatusEl) {
+        const statuses = Array.isArray(data.widget_statuses) && data.widget_statuses.length
+          ? data.widget_statuses
+          : ["enable", "disable"];
+        const preferred = data.default_widget_status || data.default_status || "enable";
+        widgetStatusEl.innerHTML = statuses
+          .map(s => `<option value="${escapeAttr(s)}"${s === preferred ? " selected" : ""}>${escapeHtml(s)}</option>`)
+          .join("");
+      }
+    } catch {
+      if (sel && !sel.options.length) {
+        sel.innerHTML = `
+          <option value="ee461674-3881-5896-9ea7-b93a92c553c1" selected>COINDCX</option>
+          <option value="3c877819-3edf-4a57-82af-0ae5d0833eb6">OKTO</option>`;
+      }
+      if (statusEl && !statusEl.options.length) {
+        statusEl.innerHTML = `
+          <option value="enable" selected>enable</option>
+          <option value="disable">disable</option>`;
+      }
+      if (widgetStatusEl && !widgetStatusEl.options.length) {
+        widgetStatusEl.innerHTML = `
+          <option value="enable" selected>enable</option>
+          <option value="disable">disable</option>`;
+      }
+    }
+  }
+
+  function setCreateStatus(elId, msg, kind) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.textContent = msg || "";
+    el.className = "alpha-create-status" + (kind ? " " + kind : "");
+  }
+
+  function renderCreateResults(elId, data, idLabel) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    el.innerHTML = rows.map(r => {
+      if (r.ok) {
+        const id = r.id || r.screen_id || "";
+        return `<div class="alpha-create-row">
+          <span class="cr-badge ok">ok</span>
+          <span class="cr-name">${escapeHtml(r.name)}</span>
+          <span class="cr-id">${escapeHtml(id)}</span>
+          <span class="spacer"></span>
+          ${id ? `<button class="copy-btn" data-copy="${escapeAttr(id)}" title="Copy ${escapeAttr(idLabel)}">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="1.5"/><path d="M3 11V3h8"/></svg>
+          </button>` : ""}
+        </div>`;
+      }
+      return `<div class="alpha-create-row">
+        <span class="cr-badge err">fail</span>
+        <span class="cr-name">${escapeHtml(r.name)}</span>
+        <span class="cr-err">${escapeHtml(r.error || "error")}</span>
+      </div>`;
+    }).join("");
+  }
+
+  async function doAlphaCreateScreens() {
+    const cookie = cookieInput.value.trim();
+    const resultsEl = document.getElementById("alphaCreateResults");
+    if (resultsEl) resultsEl.innerHTML = "";
+
+    if (!isCookieValid(cookie)) {
+      setCreateStatus("alphaCreateStatusMsg", "Paste your session cookie in the sidebar first.", "err");
+      return;
+    }
+    const names = dedupePreserve(parseNameLines(alphaCreateNamesEl));
+    if (!names.length) {
+      setCreateStatus("alphaCreateStatusMsg", "Add at least one screen name.", "err");
+      return;
+    }
+    const configRaw = (document.getElementById("alphaCreateConfig")?.value || "").trim();
+    if (!configRaw) {
+      setCreateStatus("alphaCreateStatusMsg", "Config JSON is required.", "err");
+      return;
+    }
+    try { JSON.parse(configRaw); }
+    catch (e) { setCreateStatus("alphaCreateStatusMsg", "Config is not valid JSON: " + e.message, "err"); return; }
+
+    const tenant_id   = document.getElementById("alphaCreateTenant")?.value || "";
+    const status      = (document.getElementById("alphaCreateStatus")?.value || "").trim();
+    const description = (document.getElementById("alphaCreateDesc")?.value || "").trim();
+
+    const btn = alphaCreateBtn;
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
+    setCreateStatus("alphaCreateStatusMsg", `Creating ${names.length} screen${names.length === 1 ? "" : "s"}…`, "warn");
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/create-screens`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_cookie: cookie, names, config: configRaw, tenant_id, status, description }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setCreateStatus("alphaCreateStatusMsg", data.error || "Create failed.", "err");
+        return;
+      }
+      renderCreateResults("alphaCreateResults", data, "screen id");
+      const kind = data.error_count ? (data.ok_count ? "warn" : "err") : "ok";
+      setCreateStatus(
+        "alphaCreateStatusMsg",
+        `Created ${data.ok_count}/${data.count}${data.error_count ? ` · ${data.error_count} failed` : ""}.`,
+        kind,
+      );
+    } catch (err) {
+      setCreateStatus("alphaCreateStatusMsg", "Network error: " + (err?.message || err), "err");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; updateAlphaCreateCount(); }
+    }
+  }
+
+  async function doAlphaCreateWidgets() {
+    const cookie = cookieInput.value.trim();
+    const resultsEl = document.getElementById("alphaWidgetResults");
+    if (resultsEl) resultsEl.innerHTML = "";
+
+    if (!isCookieValid(cookie)) {
+      setCreateStatus("alphaWidgetStatusMsg", "Paste your session cookie in the sidebar first.", "err");
+      return;
+    }
+    const rows = collectAlphaWidgetRows();
+    const clientErr = validateAlphaWidgetRowsClient(rows);
+    if (clientErr) {
+      setCreateStatus("alphaWidgetStatusMsg", clientErr, "err");
+      return;
+    }
+
+    const status      = (document.getElementById("alphaWidgetStatus")?.value || "").trim();
+    const description = (document.getElementById("alphaWidgetDesc")?.value || "").trim();
+
+    const btn = alphaWidgetBtn;
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Creating…"; }
+    setCreateStatus("alphaWidgetStatusMsg", `Creating ${rows.length} widget${rows.length === 1 ? "" : "s"}…`, "warn");
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/create-widgets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_cookie: cookie, rows, status, description }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setCreateStatus("alphaWidgetStatusMsg", data.error || "Create failed.", "err");
+        return;
+      }
+      renderCreateResults("alphaWidgetResults", data, "widget id");
+      const kind = data.error_count ? (data.ok_count ? "warn" : "err") : "ok";
+      setCreateStatus(
+        "alphaWidgetStatusMsg",
+        `Created ${data.ok_count}/${data.count}${data.error_count ? ` · ${data.error_count} failed` : ""}.`,
+        kind,
+      );
+    } catch (err) {
+      setCreateStatus("alphaWidgetStatusMsg", "Network error: " + (err?.message || err), "err");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; updateAlphaWidgetCount(); }
+    }
+  }
+
+  if (alphaCreateNamesEl) alphaCreateNamesEl.addEventListener("input", updateAlphaCreateCount);
+  loadAlphaCreateOptions();
+  addAlphaWidgetRow(); // start with one empty row
 
   function addHistory(address, results) {
     const now = new Date();

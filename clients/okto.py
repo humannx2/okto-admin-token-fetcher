@@ -6,7 +6,7 @@ errors into HTTP responses — that's the routes/services layer's job.
 
 import requests
 
-from config import BASE_URL, SDUI_PAGE, WIDGETS_RESOURCE
+from config import BASE_URL, SDUI_PAGE, WIDGETS_RESOURCE, SCREENS_RESOURCE
 from http_utils import get_headers, looks_like_login_page, extract_state_after
 
 
@@ -233,5 +233,62 @@ def save_widget_record(widget_id: str, fields: dict, cookies: dict, csrf_token: 
         headers=headers,
         cookies=cookies,
         data=fields,
+        timeout=20,
+    )
+
+
+def create_screen(fields: dict, cookies: dict, csrf_token: str):
+    """Create one SDUI screen via the AdminJS resource-level ``new`` action.
+
+    The admin UI submits this as ``multipart/form-data`` (verified against a
+    captured browser request), so we send each field as a non-file multipart
+    part — ``requests`` renders ``{"name": (None, value)}`` exactly as the
+    ``Content-Disposition: form-data; name="name"`` shape AdminJS expects.
+    ``fields`` should carry ``name``, ``description``, ``status``, ``tenantId``
+    and a stringified ``config``. Returns the raw ``requests.Response``.
+    """
+    referer = f"/resources/{SCREENS_RESOURCE}/actions/new"
+    headers = {
+        **get_headers(referer_path=referer),
+        "origin":       BASE_URL,
+        "x-csrf-token": csrf_token,
+    }
+    multipart = {
+        key: (None, "" if value is None else str(value))
+        for key, value in fields.items()
+    }
+    return requests.post(
+        f"{BASE_URL}/api/resources/{SCREENS_RESOURCE}/actions/new",
+        headers=headers,
+        cookies=cookies,
+        files=multipart,
+        timeout=20,
+    )
+
+
+def create_widget(fields: dict, cookies: dict, csrf_token: str):
+    """Create one SDUI widget via the AdminJS resource-level ``new`` action.
+
+    Same multipart shape as ``create_screen`` but on the widgets resource.
+    ``fields`` should carry ``name``, ``description``, ``status``,
+    ``widget_type`` and a stringified ``config``. Passing a blank
+    ``widget_type`` skips upstream template-schema validation, so any
+    well-formed config is accepted. Returns the raw ``requests.Response``.
+    """
+    referer = f"/resources/{WIDGETS_RESOURCE}/actions/new"
+    headers = {
+        **get_headers(referer_path=referer),
+        "origin":       BASE_URL,
+        "x-csrf-token": csrf_token,
+    }
+    multipart = {
+        key: (None, "" if value is None else str(value))
+        for key, value in fields.items()
+    }
+    return requests.post(
+        f"{BASE_URL}/api/resources/{WIDGETS_RESOURCE}/actions/new",
+        headers=headers,
+        cookies=cookies,
+        files=multipart,
         timeout=20,
     )

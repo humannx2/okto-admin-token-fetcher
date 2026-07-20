@@ -95,13 +95,14 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 ├── http_utils.py                # Shared helpers: get_headers, looks_like_login_page, extract_state_after
 ├── clients/                     # Thin upstream HTTP clients (no Flask, no app context)
 │   ├── okto.py                  # Okto admin: list, audit log, CSRF, image POST,
-│   │                            #   SDUI screen/widget reads, widget-record edit
+│   │                            #   SDUI screen/widget reads, widget edit, screen create
 │   └── dexscreener.py           # DEX Screener: token info + logo URL
 ├── services/                    # Orchestration over clients; returns plain Python data
 │   ├── token_lookup.py          # lookup_single_token + record normaliser
 │   ├── banner.py                # render_banner_png pipeline (Pillow composite + headline draw)
 │   ├── image_upload.py          # upload_single_image + parallel light/dark fan-out
-│   └── sdui.py                  # get_screen_detail, preview/editable extraction, update_widget
+│   └── sdui.py                  # get_screen_detail, preview/editable extraction,
+│                                #   update_widget, bulk_create_screens
 ├── routes/                      # Flask blueprints, one per concern
 │   ├── __init__.py              # register_blueprints(app)
 │   ├── pages.py                 # GET /
@@ -109,8 +110,9 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 │   ├── proxy.py                 # GET /api/proxy-image
 │   ├── banner.py                # GET /api/render-banner
 │   ├── images.py                # POST /api/upload-token-image
-│   └── alpha.py                 # GET /api/alpha/screens, POST /api/alpha/screen-detail,
-│                                #   POST /api/alpha/update-widget
+│   └── alpha.py                 # GET /api/alpha/screens, /api/alpha/create-options,
+│                                #   POST /api/alpha/screen-detail, /api/alpha/update-widget,
+│                                #   /api/alpha/create-screens
 ├── okto_token_lookup.py         # Standalone CLI variant (single lookup, no Flask)
 ├── requirements.txt             # flask, flask-cors, requests, Pillow
 ├── static/
@@ -155,11 +157,13 @@ Out-of-scope by design:
   survives refreshes).
 - No background jobs. Every request is synchronous and bounded by request
   timeouts.
-- No write actions on token records. Two write surfaces exist, neither of
+- No write actions on token records. Three write surfaces exist, none of
   which mutates a token or network record: the Image Upload flow (pushes
-  assets to the admin's image bucket) and the Alpha tab's widget editor
+  assets to the admin's image bucket), the Alpha tab's widget editor
   (updates `preview_url`/deeplink/`width`/`height` inside an SDUI widget's
-  `config` via the AdminJS `engagement-service-widgets` edit endpoint).
+  `config` via the AdminJS `engagement-service-widgets` edit endpoint), and
+  the Alpha tab's bulk screen creator (creates SDUI screen records via the
+  `engagement-service-screens` create endpoint).
 
 ---
 
@@ -197,23 +201,25 @@ Three logical layers:
   Bulk Operations, Image Upload, Alpha (SDUI), Export (placeholder). UI state
   is in-memory except Recent Lookups, which is mirrored to `localStorage`.
 - **BFF / adapter** — the Flask package (`app.py` factory + `routes/`
-  blueprints + `services/` + `clients/`). Exposes nine endpoints today:
+  blueprints + `services/` + `clients/`). Exposes eleven endpoints today:
   - Read: `GET /` (`routes/pages.py`),
     `GET /api/proxy-image` (`routes/proxy.py`),
     `GET /api/render-banner` (`routes/banner.py`),
-    `GET /api/alpha/screens` (`routes/alpha.py`)
+    `GET /api/alpha/screens`, `GET /api/alpha/create-options`
+    (`routes/alpha.py`)
   - Write / POST: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`
     (`routes/tokens.py`), `POST /api/upload-token-image` (`routes/images.py`),
-    `POST /api/alpha/screen-detail`, `POST /api/alpha/update-widget`
-    (`routes/alpha.py`)
+    `POST /api/alpha/screen-detail`, `POST /api/alpha/update-widget`,
+    `POST /api/alpha/create-screens` (`routes/alpha.py`)
 - **Upstream** — two external surfaces:
   - `https://okto-admin.okto.tech` — list (token search),
     getLogsForRecord (state-from-audit-log), v1/auth/csrf-token (CSRF
     bootstrap for image upload and widget edits), pages/OnBoard?type=image-upload
     (the multipart asset upload, which writes to `images.okto.tech`),
-    pages/SDUIPage?type=get-screen-slots / get-all-widgets (SDUI reads), and
+    pages/SDUIPage?type=get-screen-slots / get-all-widgets (SDUI reads),
     resources/engagement-service-widgets/records/<id>/edit (widget-config
-    write). All isolated in `clients/okto.py`.
+    write), and resources/engagement-service-screens/actions/new (screen
+    create). All isolated in `clients/okto.py`.
   - `https://api.dexscreener.com` + `https://cdn.dexscreener.com` —
     optional, used only for the in-card token logo, the clipboard
     image-copy proxy, and the Banner Generator. No auth, no cookies.
@@ -935,6 +941,66 @@ place. It never reloads the page — the button spins and disables while the
 fetch is in flight, then re-renders, so edits made elsewhere show up without
 losing scroll position or the current tab.
 
+### Bulk screen creator
+
+The panel opens with a collapsible **Bulk create screens** card
+(`#alphaCreate`) that stamps out many SDUI screens from **one shared config +
+a list of names**. It's the only feature that creates brand-new records
+upstream.
+
+Decoded upstream contract (the AdminJS **resource-level** create action, as
+opposed to the record-level `edit` used by the widget editor):
+
+```
+POST /api/resources/engagement-service-screens/actions/new
+Content-Type: multipart/form-data          (not urlencoded — verified from a browser capture)
+x-csrf-token: <token>
+
+multipart fields:
+  name        = "<per-screen name>"
+  description = "<optional, shared>"
+  status      = "enable"                    (config.DEFAULT_SCREEN_STATUS)
+  tenantId    = "<tenant uuid>"             (OKTO / COINDCX — config.SCREEN_TENANTS)
+  config      = "<stringified SDUI JSON>"   (shared across every screen)
+```
+
+Two upstream quirks worth knowing, both handled in `services/sdui.py`:
+
+- **Success envelope** is the familiar AdminJS shape
+  (`{notice:{type:"success"}, record:{params}, redirectUrl}`); field-level
+  problems come back as `record.errors` / `notice.type == "error"`.
+- **The new id is spread across numeric keys.** On create, AdminJS returns
+  the fresh screen id as `{"0":"c","1":"2","2":"7",…}` in `record.params`
+  rather than a single `id` field. `_extract_new_id` reassembles those chars
+  (falling back to a plain `id` if one ever appears) so each result row can
+  show and copy the real `screen_id`.
+
+`bulk_create_screens(names, config, tenant_id, cookies, …)`:
+
+1. Trims names, drops blanks, and de-dupes (order preserved); rejects an empty
+   list or more than `MAX_SCREEN_CREATE` (100).
+2. Normalises `config` — accepts a Python dict/list **or** a JSON string, and
+   round-trips it through `json.loads`/`json.dumps` so a malformed blob is
+   rejected with a `400` before anything is created.
+3. Bootstraps one CSRF token, then fans the creates out over a
+   `ThreadPoolExecutor(max_workers=SCREEN_CREATE_WORKERS)` (5) — the same
+   fan-out shape as bulk lookup, with **per-name error isolation**: one
+   rejected name becomes an `ok: false` row, the rest still create.
+4. Returns `{rows:[{name, ok, screen_id, error, status}], count, ok_count,
+   error_count}`.
+
+Frontend wiring (`#alphaCreate`): a shared-config `<textarea>`, a names
+`<textarea>` (one per line — the Create button live-counts the distinct
+names), a tenant `<select>` + `status` + optional `description`. The config
+is JSON-validated client-side for a fast error before the round-trip. Results
+render as one badge row per name (green `ok` with a copy-able `screen_id`, or
+red `fail` with the upstream message), and a summary line reports
+`Created M/N · K failed`.
+
+> **Note:** the `engagement-service-screens` resource exposes only `show` and
+> `edit` record actions — there is **no delete**. Created screens persist;
+> the only way to retire one is to `edit` its `status` to a disabled value.
+
 ---
 
 ## HTTP API reference
@@ -1201,6 +1267,61 @@ rejected the save with a field-level validation error), `502` (CSRF bootstrap
 failed, upstream network error, non-JSON response, or the config isn't valid
 JSON).
 
+### `GET /api/alpha/create-options`
+
+Return the static options the bulk screen creator renders (no cookie
+required).
+
+200 OK:
+```json
+{
+  "tenants": [
+    { "label": "OKTO",    "tenant_id": "3c877819-3edf-4a57-82af-0ae5d0833eb6" },
+    { "label": "COINDCX", "tenant_id": "ee461674-3881-5896-9ea7-b93a92c553c1" }
+  ],
+  "default_status": "enable",
+  "max_screens": 100
+}
+```
+
+### `POST /api/alpha/create-screens`
+
+Create one SDUI screen per name, all sharing the same `config` JSON.
+
+Request:
+```json
+{
+  "session_cookie": "s%3A...",
+  "names": ["home_hero", "profile_banner"],
+  "config": { "id": "column", "data": {}, "children": [] },
+  "tenant_id": "3c877819-3edf-4a57-82af-0ae5d0833eb6",
+  "status": "enable",
+  "description": "created via bulk tool"
+}
+```
+
+`config` may be a JSON object/array **or** a JSON string; either way it is
+validated and sent identically for every screen. `status` defaults to
+`enable` and `description` is optional. Names are trimmed, de-duped, and
+capped at `MAX_SCREEN_CREATE` (100).
+
+200 OK (per-name error isolation — one bad name doesn't fail the batch):
+```json
+{
+  "rows": [
+    { "name": "home_hero", "ok": true, "screen_id": "c27fc1da-…", "error": null, "status": 200 },
+    { "name": "profile_banner", "ok": false, "screen_id": null,
+      "error": "Rejected: name already exists", "status": 422 }
+  ],
+  "count": 2, "ok_count": 1, "error_count": 1
+}
+```
+
+Errors (whole-batch): `400` (missing cookie, `names` not an array, empty
+names, invalid/empty `config`, missing tenant, or over the cap), `502` (CSRF
+bootstrap failed). Individual upstream failures are **not** HTTP errors — they
+surface as `ok: false` rows.
+
 ### `GET /`
 
 Serves `static/index.html`.
@@ -1218,7 +1339,7 @@ Serves `static/index.html`.
 | Token Lookup panel | Single-address form, token card with avatar / deeplink / Generate banners CTA | `#panel-token-lookup` |
 | Bulk Operations panel | Textarea, file picker, results table, CSV/JSON download | `#panel-bulk` |
 | Image Upload panel | Base-name input, light + dark drop zones (side-by-side), results rows with Copy + Open | `#panel-image-upload` |
-| Alpha panel | Labelled SDUI screen list (tap-to-copy `screen_id`), refresh button, per-slot widget tree with config JSON, Preview-images button, per-widget preview_url / deeplink / width-height edit boxes | `#panel-alpha` |
+| Alpha panel | Collapsible bulk screen creator, labelled SDUI screen list (tap-to-copy `screen_id`), refresh button, per-slot widget tree with config JSON, Preview-images button, per-widget preview_url / deeplink / width-height edit boxes | `#panel-alpha` |
 | Export panel | Placeholder | `#panel-export` |
 | `<script>` Cookie wiring | `cookieInput`, `isCookieValid`, `collapseCookie`, `expandCookie`, `updateCookieStatus` | top of script |
 | `<script>` Navigation | `switchPanel(name, el)` (accepts element to avoid `event.currentTarget`) | mid script |
@@ -1229,6 +1350,7 @@ Serves `static/index.html`.
 | `<script>` Exports | `downloadBulkCsv`, `downloadBulkJson`, `downloadBlob`, `csvEscape` | bottom |
 | `<script>` Image upload | `validateImgBaseName`, `setImgFile`, `renderDropZone`, `wireDropZone`, `doImageUpload`, `renderImageResults` | bottom |
 | `<script>` Alpha (SDUI) | `loadAlphaScreens`, `renderAlphaScreens`, `selectAlphaScreen`, `renderAlphaDetail`, `collectAlphaPreviewImages`, `openAlphaImagePreview`, `renderAlphaEdit`, `saveAlphaWidget`, `refreshAlpha` | bottom |
+| `<script>` Alpha screen creator | `loadAlphaCreateOptions`, `parseAlphaNames`, `updateAlphaCreateCount`, `doAlphaCreateScreens`, `renderAlphaCreateResults` | bottom |
 
 Conventions worth noting:
 
@@ -1260,9 +1382,14 @@ All knobs live in [config.py](config.py):
 | `BASE_URL` | `https://okto-admin.okto.tech` | Upstream root for the Okto admin API |
 | `SDUI_PAGE` | `SDUIPage` | AdminJS page name backing the SDUI reads (`get-screen-slots`, `get-all-widgets`) |
 | `WIDGETS_RESOURCE` | `engagement-service-widgets` | AdminJS resource id whose `/edit` action persists widget-config changes |
+| `SCREENS_RESOURCE` | `engagement-service-screens` | AdminJS resource id whose `actions/new` creates SDUI screens |
 | `SDUI_THEME_MAP` | `{ light: light_okto, dark: dark_okto }` | `@{theme}` → asset-folder expansion for themed preview images |
 | `SDUI_THEME_TOKEN` | `@{theme}` | The placeholder token expanded by `SDUI_THEME_MAP` |
 | `ALPHA_SCREENS` | `[{Header, ...}, {Body, ...}]` | Labelled SDUI screens the Alpha tab pins (extend without touching routes/services) |
+| `SCREEN_TENANTS` | `[{OKTO, ...}, {COINDCX, ...}]` | Tenants the bulk screen creator offers as the `tenantId` dropdown (first = default) |
+| `DEFAULT_SCREEN_STATUS` | `enable` | `status` value stamped on freshly-created screens |
+| `MAX_SCREEN_CREATE` | `100` | Hard cap on screens per bulk-create request |
+| `SCREEN_CREATE_WORKERS` | `5` | Concurrent upstream creates during the bulk-create fan-out |
 | `MAX_BULK` | `200` | Hard cap on bulk addresses per request |
 | `BULK_WORKERS` | `5` | Concurrent upstream calls during bulk fan-out |
 | `IMAGE_TYPE_LIGHT` | `app_images/light_defi_sdk_dcx` | Multipart `image-type` value for light-theme uploads |
@@ -1413,7 +1540,7 @@ Common follow-ups, with the right surfaces to touch:
 - **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all)
   because this tool is intended for `localhost` use. Lock it down if you
   ever reverse-proxy this onto a real domain.
-- **Limited write surface upstream.** Two of the nine endpoints write to
+- **Limited write surface upstream.** Three of the eleven endpoints write to
   Okto. `/api/upload-token-image` pushes files into the admin's image bucket
   (`images.okto.tech`); the worst it can do is overwrite a previously
   uploaded image at the same `<base>.png` path under the hardcoded
@@ -1421,11 +1548,16 @@ Common follow-ups, with the right surfaces to touch:
   writes to a single AdminJS `engagement-service-widgets` record — it
   re-fetches the live record, mutates only the JSON paths named in the
   request (`preview_url` / deeplink route / `width` / `height`) inside the
-  `config` blob, and posts the record back; it does **not** touch any token,
-  network, or user record, and blank inputs are dropped so an accidental
-  empty save is a no-op (`400`). Neither write mutates on-chain state.
-  `/api/proxy-image` and `/api/render-banner` fetch from DEX Screener but
-  don't carry any auth context.
+  `config` blob, and posts the record back; blank inputs are dropped so an
+  accidental empty save is a no-op (`400`). `/api/alpha/create-screens`
+  creates new `engagement-service-screens` records (name + shared config +
+  tenant); it is capped at `MAX_SCREEN_CREATE` (100) per request, validates
+  the config as JSON before any write, and — because the resource exposes no
+  delete action — created screens persist (retire one by editing its
+  `status`). None of the three writes touch any token, network, or user
+  record, or mutate on-chain state. `/api/proxy-image` and
+  `/api/render-banner` fetch from DEX Screener but don't carry any auth
+  context.
 - **CSRF token handling.** The Okto admin requires `x-csrf-token` for
   state-changing requests. The BFF fetches it server-side via
   `/api/v1/auth/csrf-token` using the operator's session cookie; the token
