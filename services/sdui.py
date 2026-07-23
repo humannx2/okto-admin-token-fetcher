@@ -6,6 +6,7 @@ Mirrors the ``services/token_lookup.py`` contract — every entrypoint returns
 """
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -25,11 +26,16 @@ from config import (
     DEFAULT_SCREEN_STATUS,
     MAX_SCREEN_CREATE,
     SCREEN_CREATE_WORKERS,
+    DEFAULT_SCREEN_CONFIG,
+    SCREEN_NAME_RE,
     DEFAULT_WIDGET_STATUS,
     MAX_WIDGET_CREATE,
     DEFAULT_WIDGET_CONFIG,
     WIDGET_ROW_FIELDS,
     WIDGET_EVENT_TIME_RE,
+    WIDGET_NAME_PREFIX,
+    WIDGET_DEEPLINK_TEMPLATE,
+    BODY_IMAGE_URL_PATH,
 )
 from http_utils import looks_like_login_page
 
@@ -98,6 +104,65 @@ def get_screen_detail(screen_id: str, cookies: dict):
         })
 
     return {"screen_id": screen_id, "slots": slot_rows}, None, 200
+
+
+def list_earnings_bottomsheet_widgets(cookies: dict):
+    """List widgets named ``custom_earnings_bottomsheet_{market}`` with bodyImageUrl.
+
+    Filters the full SDUI catalog by ``WIDGET_NAME_PREFIX``, parses each
+    widget's config, and returns the current ``bodyImageUrl`` plus the JSON
+    path the frontend should send back on save.
+
+    Returns ``(result, error, status)`` where ``result`` is::
+
+        {"widgets": [{"id", "name", "market_name", "status", "bodyImageUrl"}],
+         "body_image_path": BODY_IMAGE_URL_PATH,
+         "count": N}
+    """
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
+
+    widgets, error, status = _fetch_json(
+        lambda: get_all_widgets(cookies, csrf_token)
+    )
+    if error:
+        return None, error, status
+
+    rows = []
+    for w in (widgets.get("result") or []):
+        name = (w.get("name") or "").strip()
+        if not name.startswith(WIDGET_NAME_PREFIX):
+            continue
+
+        raw_config = w.get("config")
+        config = raw_config
+        if isinstance(raw_config, str) and raw_config.strip():
+            try:
+                config = json.loads(raw_config)
+            except ValueError:
+                config = None
+
+        body_url = _get_at_path(config, BODY_IMAGE_URL_PATH)
+        if body_url is None:
+            body_url = ""
+        elif not isinstance(body_url, str):
+            body_url = str(body_url)
+
+        rows.append({
+            "id":           w.get("id"),
+            "name":         name,
+            "market_name":  name[len(WIDGET_NAME_PREFIX):],
+            "status":       w.get("status"),
+            "bodyImageUrl": body_url,
+        })
+
+    rows.sort(key=lambda r: (r.get("market_name") or "").lower())
+    return {
+        "widgets": rows,
+        "body_image_path": list(BODY_IMAGE_URL_PATH),
+        "count": len(rows),
+    }, None, 200
 
 
 def update_widget(widget_id: str, edits: list, cookies: dict):
@@ -177,34 +242,23 @@ def update_widget(widget_id: str, edits: list, cookies: dict):
     return {"widget_id": widget_id, "updated": updated, "skipped": skipped}, None, 200
 
 
-def bulk_create_screens(names, config, tenant_id, cookies,
+def bulk_create_screens(names, tenant_id, cookies,
                         status: str = "", description: str = ""):
-    """Create one SDUI screen per name, all sharing the same ``config`` JSON.
+    """Create one SDUI screen per name using DEFAULT_SCREEN_CONFIG.
 
-    ``config`` may be a Python dict/list or a JSON string — either way it is
-    normalised to a compact JSON string and sent identically for every screen.
-    Names are trimmed, blanks dropped, and duplicates removed (order preserved).
-    The fan-out mirrors ``bulk-lookup``: one CSRF fetch up front, then a small
-    thread pool issues the creates with per-name error isolation.
+    Each name must match ``us_perps_earn_details_{asset_name}_bs``. The
+    extracted ``asset_name`` is substituted into the analytics
+    ``properties.screen_name`` (``earn_details_{asset_name}_bs``). Names are
+    trimmed, blanks dropped, and duplicates removed (order preserved).
 
     Returns ``(result, error, status)``. ``result`` is::
 
         {"rows": [{"name", "ok", "id", "error", "status"}],
          "count", "ok_count", "error_count"}
-
-    A top-level ``error`` (with 4xx/5xx status) is returned only for whole-batch
-    problems (no names, bad config, missing tenant, CSRF failure); individual
-    upstream failures surface as ``ok: false`` rows so partial success holds.
     """
-    names = _normalise_names(names)
-    if not names:
-        return None, "No screen names provided.", 400
-    if len(names) > MAX_SCREEN_CREATE:
-        return None, f"Too many screens ({len(names)}); cap is {MAX_SCREEN_CREATE}.", 400
-
-    config_str, cfg_err = _normalise_config(config)
-    if cfg_err:
-        return None, cfg_err, 400
+    prepared, prep_err = _prepare_screen_rows(names)
+    if prep_err:
+        return None, prep_err, 400
 
     tenant_id = (tenant_id or "").strip()
     if not tenant_id:
@@ -214,19 +268,18 @@ def bulk_create_screens(names, config, tenant_id, cookies,
     if not csrf_token:
         return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
 
-    base_fields = {
+    shared = {
         "description": description or "",
         "status":      status or DEFAULT_SCREEN_STATUS,
         "tenantId":    tenant_id,
-        "config":      config_str,
     }
 
-    def create_one(name):
-        fields = {"name": name, **base_fields}
-        return _create_row(name, lambda: create_screen(fields, cookies, csrf_token))
+    def create_one(item):
+        fields = {"name": item["name"], "config": item["config"], **shared}
+        return _create_row(item["name"], lambda: create_screen(fields, cookies, csrf_token))
 
     with ThreadPoolExecutor(max_workers=SCREEN_CREATE_WORKERS) as pool:
-        rows = list(pool.map(create_one, names))
+        rows = list(pool.map(create_one, prepared))
 
     ok_count = sum(1 for r in rows if r["ok"])
     return {
@@ -237,14 +290,58 @@ def bulk_create_screens(names, config, tenant_id, cookies,
     }, None, 200
 
 
+def _prepare_screen_rows(names):
+    """Validate screen names and stamp each into a full config JSON string.
+
+    Returns ``(prepared, error)`` where ``prepared`` is
+    ``[{"name", "config", "asset_name"}, ...]``.
+    """
+    names = _normalise_names(names)
+    if not names:
+        return None, "No screen names provided."
+    if len(names) > MAX_SCREEN_CREATE:
+        return None, f"Too many screens ({len(names)}); cap is {MAX_SCREEN_CREATE}."
+
+    prepared = []
+    for name in names:
+        m = SCREEN_NAME_RE.match(name)
+        if not m:
+            return None, (
+                f"Invalid screen name '{name}'. Expected "
+                f"us_perps_earn_details_{{asset_name}}_bs "
+                f"(e.g. us_perps_earn_details_hyundai_bs)."
+            )
+        asset_name = m.group(1)
+        if not asset_name:
+            return None, f"Invalid screen name '{name}': empty asset_name."
+        config = _build_screen_config(asset_name)
+        prepared.append({
+            "name":       name,
+            "asset_name": asset_name,
+            "config":     json.dumps(config, ensure_ascii=False),
+        })
+    return prepared, None
+
+
+def _build_screen_config(asset_name: str) -> dict:
+    """Deep-copy DEFAULT_SCREEN_CONFIG and substitute ``{asset_name}``."""
+    config = json.loads(json.dumps(DEFAULT_SCREEN_CONFIG))
+    try:
+        props = config["data"]["commands"]["on_section_viewed"][0]["data"]["properties"]
+        props["screen_name"] = f"earn_details_{asset_name}_bs"
+    except (KeyError, IndexError, TypeError) as e:
+        raise RuntimeError("DEFAULT_SCREEN_CONFIG is missing the expected analytics path") from e
+    return config
+
+
 def bulk_create_widgets(rows, cookies, status: str = "", description: str = ""):
     """Create one SDUI widget per row, each with the earnings-bottomsheet config.
 
     ``rows`` is a list of dicts carrying the per-widget overrides
-    (``ticker``, ``imageUrl``, ``eventTime``, ``eventType``, ``bodyImageUrl``,
-    ``buttonDeeplink``). The widget ``name`` is the trimmed ``ticker``. Every
-    other config key comes from ``DEFAULT_WIDGET_CONFIG``. ``widget_type`` is
-    left blank so upstream skips template-schema validation.
+    (``ticker``, ``imageUrl``, ``eventTime``, ``eventType``, ``bodyImageUrl``;
+    ``buttonDeeplink`` is derived server-side from the ticker). The widget
+    ``name`` is ``custom_earnings_bottomsheet_{TICKER}``. Every other config
+    key comes from ``DEFAULT_WIDGET_CONFIG``. ``widget_type`` is left blank.
 
     Returns ``(result, error, status)`` with the same shape as
     ``bulk_create_screens``.
@@ -309,26 +406,32 @@ def _prepare_widget_rows(rows):
             values[key] = val.strip()
 
         if not values["ticker"]:
-            return None, f"Row {i + 1}: ticker is required (used as the widget name)."
-        if values["ticker"] in seen:
-            return None, f"Duplicate ticker '{values['ticker']}' — each widget name must be unique."
-        seen.add(values["ticker"])
+            return None, f"Row {i + 1}: ticker is required."
+
+        market_name = values["ticker"].upper()
+        values["ticker"] = market_name
+        values["buttonDeeplink"] = WIDGET_DEEPLINK_TEMPLATE.format(market_name=market_name)
+        widget_name = f"{WIDGET_NAME_PREFIX}{market_name}"
+
+        if market_name in seen:
+            return None, f"Duplicate ticker '{market_name}' — each widget name must be unique."
+        seen.add(market_name)
 
         if not values["eventTime"]:
-            return None, f"Row {i + 1} ({values['ticker']}): eventTime is required."
+            return None, f"Row {i + 1} ({market_name}): eventTime is required."
         if not WIDGET_EVENT_TIME_RE.match(values["eventTime"]):
             return None, (
-                f"Row {i + 1} ({values['ticker']}): eventTime must look like "
+                f"Row {i + 1} ({market_name}): eventTime must look like "
                 f"'22 May, 2:30AM' (got '{values['eventTime']}')."
             )
 
-        for key in ("imageUrl", "eventType", "bodyImageUrl", "buttonDeeplink"):
+        for key in ("imageUrl", "eventType", "bodyImageUrl"):
             if not values[key]:
-                return None, f"Row {i + 1} ({values['ticker']}): {key} is required."
+                return None, f"Row {i + 1} ({market_name}): {key} is required."
 
         config = _build_widget_config(values)
         prepared.append({
-            "name":   values["ticker"],
+            "name":   widget_name,
             "config": json.dumps(config, ensure_ascii=False),
         })
 
@@ -345,6 +448,75 @@ def _build_widget_config(values: dict) -> dict:
     for key in WIDGET_ROW_FIELDS:
         block[key] = values[key]
     return config
+
+
+_GOOGLE_SHEET_HOSTS = {"docs.google.com", "sheets.google.com"}
+_GOOGLE_SHEET_ID_RE = re.compile(r"/spreadsheets/d/([a-zA-Z0-9-_]+)")
+
+
+def fetch_google_sheet_csv(url: str):
+    """Download a public Google Sheet as CSV text.
+
+    Returns ``(csv_text, error, status)``. Only ``docs.google.com`` /
+    ``sheets.google.com`` hosts are accepted (SSRF guard). The sheet must be
+    shared as \"Anyone with the link can view\".
+    """
+    from urllib.parse import urlparse, parse_qs, urlunparse, urlencode
+
+    url = (url or "").strip()
+    if not url:
+        return None, "url is required.", 400
+
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None, "Invalid URL.", 400
+
+    if parsed.scheme not in ("http", "https"):
+        return None, "URL must be http(s).", 400
+    host = (parsed.hostname or "").lower()
+    if host not in _GOOGLE_SHEET_HOSTS:
+        return None, "Only Google Sheets links (docs.google.com) are allowed.", 400
+
+    m = _GOOGLE_SHEET_ID_RE.search(parsed.path or "")
+    if not m:
+        return None, "Could not find a spreadsheet id in that URL.", 400
+    sheet_id = m.group(1)
+
+    qs = parse_qs(parsed.query or "")
+    # Prefer explicit ?gid=…, then the #gid= fragment Google Sheets puts in edit URLs.
+    gid = (qs.get("gid") or [None])[0]
+    if gid is None and parsed.fragment:
+        if parsed.fragment.startswith("gid="):
+            gid = parsed.fragment.split("=", 1)[1].split("&")[0]
+        elif "gid=" in parsed.fragment:
+            gid = parse_qs(parsed.fragment).get("gid", [None])[0]
+
+    export_qs = {"format": "csv"}
+    if gid is not None:
+        export_qs["gid"] = str(gid)
+    export_url = urlunparse((
+        "https", "docs.google.com",
+        f"/spreadsheets/d/{sheet_id}/export",
+        "", urlencode(export_qs), "",
+    ))
+
+    try:
+        resp = requests.get(export_url, timeout=30, allow_redirects=True)
+    except requests.exceptions.RequestException as e:
+        return None, f"Network error fetching sheet: {str(e)}", 502
+
+    # Google serves an HTML login/consent page when the sheet isn't public.
+    ct = (resp.headers.get("Content-Type") or "").lower()
+    if resp.status_code != 200:
+        return None, f"Google returned {resp.status_code}. Is the sheet shared as 'Anyone with the link'?", resp.status_code
+    if "text/html" in ct or (resp.text or "").lstrip().lower().startswith("<!doctype"):
+        return None, "Sheet is not publicly readable. Share it as 'Anyone with the link can view', or download CSV and upload the file.", 403
+
+    text = resp.text or ""
+    if not text.strip():
+        return None, "Sheet export was empty.", 502
+    return text, None, 200
 
 
 def _normalise_names(names) -> list:
@@ -457,6 +629,23 @@ def _extract_new_id(params):
         i += 1
     joined = "".join(chars).strip()
     return joined or None
+
+
+def _get_at_path(config, path: list):
+    """Read the value at ``path`` within ``config``, or ``None`` if missing."""
+    if not isinstance(config, (dict, list)) or not path:
+        return None
+    node = config
+    for step in path:
+        if isinstance(step, int) and isinstance(node, list):
+            if step < 0 or step >= len(node):
+                return None
+            node = node[step]
+        elif isinstance(step, str) and isinstance(node, dict) and step in node:
+            node = node[step]
+        else:
+            return None
+    return node
 
 
 def _apply_edit(config, path: list, value: str) -> bool:

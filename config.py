@@ -60,6 +60,31 @@ DEFAULT_SCREEN_TENANT_ID = SCREEN_TENANTS[0]["tenant_id"]
 DEFAULT_SCREEN_STATUS = "enable"
 # Status values offered by the bulk-screen-create dropdown.
 SCREEN_STATUSES = ["enable", "disable"]
+
+# Default SDUI config stamped onto every bulk-created screen. ``{asset_name}``
+# is filled from the screen name (see SCREEN_NAME_RE).
+DEFAULT_SCREEN_CONFIG = {
+    "id": "column",
+    "data": {
+        "commands": {
+            "on_section_viewed": [
+                {
+                    "id": "analytics",
+                    "data": {
+                        "name": "screen_viewed",
+                        "properties": {
+                            "screen_name": "earn_details_{asset_name}_bs",
+                        },
+                    },
+                }
+            ]
+        }
+    },
+    "children": [],
+}
+# Screen names must look like: us_perps_earn_details_hyundai_bs
+SCREEN_NAME_RE = re.compile(r"^us_perps_earn_details_(.+)_bs$")
+SCREEN_NAME_HINT = "us_perps_earn_details_{asset_name}_bs"
 # Hard cap on how many screens one bulk-create request may attempt, plus the
 # upstream fan-out concurrency (mirrors the bulk-lookup tuning rationale).
 MAX_SCREEN_CREATE = 100
@@ -107,6 +132,9 @@ DEFAULT_WIDGET_CONFIG = {
     },
 }
 # Keys that vary per widget row (everything else stays as in DEFAULT_WIDGET_CONFIG).
+# ``buttonDeeplink`` is derived from the ticker (see WIDGET_DEEPLINK_TEMPLATE) and
+# shown read-only in the UI; the widget record name is
+# ``custom_earnings_bottomsheet_{TICKER}``.
 WIDGET_ROW_FIELDS = (
     "ticker",
     "imageUrl",
@@ -115,6 +143,20 @@ WIDGET_ROW_FIELDS = (
     "bodyImageUrl",
     "buttonDeeplink",
 )
+WIDGET_NAME_PREFIX = "custom_earnings_bottomsheet_"
+WIDGET_DEEPLINK_TEMPLATE = (
+    "dcxgo://go.coindcx.com/usperps?market=xyz:{market_name}&tab=trade&side=long"
+)
+# JSON path into DEFAULT_WIDGET_CONFIG for the bottomsheet image URL.
+# Used by Alpha Update list + save (frontend echoes it back on edit).
+BODY_IMAGE_URL_PATH = [
+    "data",
+    "bindings",
+    0,
+    "mappings",
+    "custom_earnings_bottomsheet_config",
+    "bodyImageUrl",
+]
 # e.g. "22 May, 2:30AM" — day, short month, comma, h:mmAM/PM (no space before AM/PM).
 WIDGET_EVENT_TIME_RE = re.compile(
     r"^(?:[1-9]|[12]\d|3[01]) "
@@ -166,15 +208,6 @@ BANNER_LOGO_RECT = (24, 24, 108, 108)
 # explicitly before serving so a future regression fails loud.
 BANNER_OUTPUT_SIZE = (1005, 156)
 
-# Headline text replacement: the template has "FARTCOIN: Trending on DEX"
-# baked in across x=165..650, y=38..73 (the bottom extent is set by the
-# descender of the "g" in "Trending" — NOT the cap-line of "DEX"). The
-# ticker ("FARTCOIN:") is in black/white depending on theme; the suffix
-# ("Trending on DEX") is in a theme-specific green. We erase the whole
-# strip and redraw both pieces so the gap between the ticker and the
-# green suffix is always exactly one space — otherwise short tickers
-# like "BTC:" leave a big visual hole before the green text.
-#
 # BANNER_HEADLINE_RECT is the erase area, padded by 2-3 px on every side
 # so anti-aliased edges (and the "g" descender at y=73) can't leak
 # through and leave a green sliver under the new text. The 91-px top of

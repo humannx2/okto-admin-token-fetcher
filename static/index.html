@@ -380,6 +380,22 @@
     padding: 2px 8px;
     font-weight: 600;
   }
+  .nav-badge.create {
+    background: var(--red-dim);
+    color: var(--red);
+  }
+  .nav-badge.update {
+    background: var(--sage-dim);
+    color: var(--sage);
+  }
+  .nav-item.active .nav-badge.create {
+    background: var(--red-dim);
+    color: var(--red);
+  }
+  .nav-item.active .nav-badge.update {
+    background: var(--sage-dim);
+    color: var(--sage);
+  }
 
   /* ── Main ── */
   main {
@@ -1679,6 +1695,7 @@
   .alpha-create-grid { display: flex; gap: 14px; }
   .alpha-create-grid .field { flex: 1; min-width: 0; }
   .alpha-create-grid textarea { height: 150px; }
+  #alphaCreateNames { height: 180px; }
   .alpha-create-meta-row { display: flex; gap: 12px; align-items: flex-end; }
   .alpha-create-meta-row .field { flex: 0 0 200px; }
   .alpha-create-desc-field { flex: 1 1 auto !important; }
@@ -1777,6 +1794,11 @@
     font-size: 11.5px;
     border-radius: 8px;
   }
+  .alpha-widget-table input[data-field="buttonDeeplink"] {
+    color: var(--text-muted);
+    background: var(--surface2);
+    cursor: default;
+  }
   .alpha-widget-table .aw-remove {
     background: transparent;
     color: var(--text-muted);
@@ -1787,6 +1809,95 @@
     cursor: pointer;
   }
   .alpha-widget-table .aw-remove:hover { color: var(--red); border-color: var(--red); }
+  .alpha-sheet-url-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .alpha-sheet-url-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Alpha Update — earnings bottomsheet list */
+  .alpha-update-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .alpha-update-toolbar .field {
+    flex: 1;
+    min-width: 180px;
+    margin: 0;
+  }
+  .alpha-update-count {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .alpha-update-table-wrap {
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .alpha-update-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .alpha-update-table th {
+    text-align: left;
+    padding: 10px 12px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-soft);
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+  }
+  .alpha-update-table td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .alpha-update-table tr:last-child td { border-bottom: none; }
+  .alpha-update-table .au-market {
+    font-family: var(--serif);
+    font-size: 15px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .alpha-update-table .au-name {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    word-break: break-all;
+  }
+  .alpha-update-table input[type="text"] {
+    width: 100%;
+    min-width: 200px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    border-radius: 8px;
+  }
+  .alpha-update-table .au-save {
+    white-space: nowrap;
+  }
+  .alpha-update-table .au-msg {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    min-width: 72px;
+  }
+  .alpha-update-table .au-msg.ok { color: var(--sage); }
+  .alpha-update-table .au-msg.err { color: var(--red); }
 
   @media (max-width: 720px) {
     .alpha-create-grid { flex-direction: column; }
@@ -2039,11 +2150,19 @@
             <rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>
             <path d="M2.5 6.5h11"/><path d="M6.5 6.5v7"/>
           </svg>
-          Alpha
-          <span class="nav-badge">SDUI</span>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="margin-left:auto;opacity:.7;">
+          Alpha Create
+          <span class="nav-badge create">Create</span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="margin-left:4px;opacity:.7;">
             <path d="M6 4l4 4-4 4"/>
           </svg>
+        </div>
+        <div class="nav-item" data-panel="alpha-update" onclick="switchPanel('alpha-update', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 13l.7-2.8L11.2 2.7a1.4 1.4 0 0 1 2 2L5.8 12.1 3 13z"/>
+            <path d="M9.5 4.5l2 2"/>
+          </svg>
+          Alpha Update
+          <span class="nav-badge update">Update</span>
         </div>
         <div class="nav-item" data-panel="export" onclick="switchPanel('export', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -2052,12 +2171,12 @@
           Export
         </div>
       </nav>
-      <nav class="nav-submenu" id="alphaSubNav" aria-label="Alpha submenu">
+      <nav class="nav-submenu" id="alphaSubNav" aria-label="Alpha Create submenu">
         <div class="nav-back" onclick="closeAlphaMenu()">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 4l-4 4 4 4"/></svg>
           Back to Tools
         </div>
-        <div class="nav-submenu-label">Alpha · SDUI</div>
+        <div class="nav-submenu-label">Alpha Create · SDUI</div>
         <div class="nav-item nav-sub" data-panel="alpha-screens" onclick="switchPanel('alpha-screens', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/>
@@ -2314,21 +2433,16 @@
       <div class="panel-header">
         <div>
           <h2><em>Bulk create</em> screens</h2>
-          <p>One shared config JSON + a list of names → one screen per name.</p>
+          <p>Names must be <code>us_perps_earn_details_{asset_name}_bs</code>. Config is auto-built with analytics <code>earn_details_{asset_name}_bs</code>.</p>
         </div>
       </div>
       <div class="panel-body">
         <div class="alpha-create-body" style="padding:0;border:none;">
-          <div class="alpha-create-grid">
-            <div class="field">
-              <label for="alphaCreateConfig">Shared config (JSON) — applied to every screen</label>
-              <textarea id="alphaCreateConfig" spellcheck="false" placeholder='{"id": "column", "data": {}, "children": []}'></textarea>
-            </div>
-            <div class="field">
-              <label for="alphaCreateNames">Screen names — one per line</label>
-              <textarea id="alphaCreateNames" spellcheck="false" placeholder="my_screen_one&#10;my_screen_two&#10;my_screen_three"></textarea>
-            </div>
+          <div class="field">
+            <label for="alphaCreateNames">Screen names — one per line</label>
+            <textarea id="alphaCreateNames" spellcheck="false" placeholder="us_perps_earn_details_hyundai_bs&#10;us_perps_earn_details_tesla_bs"></textarea>
           </div>
+          <div class="alpha-note" style="padding:0;">Example: <code>us_perps_earn_details_hyundai_bs</code> → asset <em>hyundai</em> → config screen_name <code>earn_details_hyundai_bs</code></div>
           <div class="alpha-create-meta-row">
             <div class="field">
               <label for="alphaCreateTenant">Tenant</label>
@@ -2357,7 +2471,7 @@
       <div class="panel-header">
         <div>
           <h2><em>Bulk create</em> widgets</h2>
-          <p>Each row fills ticker / images / event fields into the shared <em>custom_earnings_bottomsheet</em> config. Widget name = ticker. Type left blank.</p>
+          <p>Each row fills Logo / Event / Bottomsheet into the shared <em>custom_earnings_bottomsheet</em> config. Name = <code>custom_earnings_bottomsheet_{TICKER}</code>; Deeplink auto-fills from Ticker. Type left blank.</p>
         </div>
       </div>
       <div class="panel-body">
@@ -2378,12 +2492,12 @@
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Ticker <span class="alpha-th-hint">= name</span></th>
+                  <th>Ticker <span class="alpha-th-hint">→ name &amp; deeplink</span></th>
                   <th>Logo</th>
                   <th>Event Time <span class="alpha-th-hint">22 May, 2:30AM</span></th>
                   <th>Event Type</th>
                   <th>Bottomsheet</th>
-                  <th>Deeplink</th>
+                  <th>Deeplink <span class="alpha-th-hint">auto</span></th>
                   <th></th>
                 </tr>
               </thead>
@@ -2393,10 +2507,50 @@
 
           <div class="alpha-create-actions">
             <button type="button" class="secondary" onclick="addAlphaWidgetRow()">+ Add row</button>
+            <button type="button" class="secondary" onclick="document.getElementById('alphaWidgetSheetFile').click()">Upload sheet (CSV)</button>
+            <input type="file" id="alphaWidgetSheetFile" accept=".csv,text/csv,text/plain" hidden />
             <button type="button" id="alphaWidgetBtn" onclick="doAlphaCreateWidgets()">Create widgets</button>
             <span class="alpha-create-status" id="alphaWidgetStatusMsg"></span>
           </div>
+          <div class="alpha-sheet-url-row">
+            <input type="text" id="alphaWidgetSheetUrl" autocomplete="off"
+                   placeholder="Or paste a public Google Sheets link…" />
+            <button type="button" class="secondary" onclick="loadAlphaWidgetSheetUrl()">Load sheet</button>
+          </div>
+          <div class="alpha-note" style="padding:0;">Headers must match: Ticker, Logo, Event Time, Event Type, Bottomsheet (Deeplink optional — auto-filled). From Sheets: File → Download → CSV.</div>
           <div class="alpha-create-results" id="alphaWidgetResults"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Alpha Update · earnings bottomsheet bodyImageUrl -->
+    <div class="panel" id="panel-alpha-update">
+      <div class="panel-header">
+        <div>
+          <h2><em>Alpha</em> Update</h2>
+          <p>Edit <code>bodyImageUrl</code> on widgets named <code>custom_earnings_bottomsheet_{market}</code>.</p>
+        </div>
+        <button type="button" class="secondary alpha-refresh-btn" id="alphaUpdateRefreshBtn" onclick="loadAlphaUpdateWidgets()" title="Reload earnings bottomsheet widgets">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2v3h-3"/>
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+      <div class="panel-body">
+        <div class="error-banner" id="alphaUpdateErrorBanner">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3m0 2.5v.5"/></svg>
+          <span id="alphaUpdateErrorText"></span>
+        </div>
+        <div class="alpha-update-toolbar">
+          <div class="field">
+            <label for="alphaUpdateSearch">Filter</label>
+            <input type="text" id="alphaUpdateSearch" autocomplete="off" placeholder="Search by market or name…" oninput="renderAlphaUpdateTable()" />
+          </div>
+          <span class="alpha-update-count" id="alphaUpdateCount"></span>
+        </div>
+        <div class="alpha-update-table-wrap" id="alphaUpdateTableWrap">
+          <div class="alpha-hint" id="alphaUpdateEmpty">Paste your session cookie, then hit Refresh to load widgets.</div>
         </div>
       </div>
     </div>
@@ -2571,14 +2725,15 @@
     const panel = document.getElementById("panel-" + name);
     if (panel) panel.classList.add("active");
 
-    // Alpha detail pages live under the collapsed-main / submenu UX.
+    // Alpha Create detail pages live under the collapsed-main / submenu UX.
+    // Alpha Update is a top-level tool (not in ALPHA_PANELS).
     const tools = document.getElementById("toolsNav");
     const sub = document.getElementById("alphaSubNav");
     if (ALPHA_PANELS.has(name)) {
       if (tools) tools.classList.add("collapsed");
       if (sub) sub.classList.add("open");
     } else if (tools && tools.classList.contains("collapsed") && !ALPHA_PANELS.has(name)) {
-      // Leaving Alpha for a top-level tool restores the main menu.
+      // Leaving Alpha Create for a top-level tool restores the main menu.
       if (sub) sub.classList.remove("open");
       tools.classList.remove("collapsed");
     }
@@ -2587,6 +2742,10 @@
       || document.querySelector(`.nav-item[data-panel="${name}"]`)
       || (typeof event !== "undefined" && event && event.currentTarget);
     if (target && target.classList) target.classList.add("active");
+
+    if (name === "alpha-update" && !alphaUpdateLoaded) {
+      loadAlphaUpdateWidgets();
+    }
   }
 
   // Lookup
@@ -3663,6 +3822,13 @@
   const WIDGET_ROW_KEYS = ["ticker", "imageUrl", "eventTime", "eventType", "bodyImageUrl", "buttonDeeplink"];
   // Mirrors config.WIDGET_EVENT_TIME_RE — e.g. "22 May, 2:30AM"
   const WIDGET_EVENT_TIME_RE = /^(?:[1-9]|[12]\d|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), (?:[1-9]|1[0-2]):[0-5]\d(?:AM|PM)$/;
+  const WIDGET_DEEPLINK_TEMPLATE = "dcxgo://go.coindcx.com/usperps?market=xyz:{market_name}&tab=trade&side=long";
+
+  function widgetDeeplinkForTicker(ticker) {
+    const market = (ticker || "").trim().toUpperCase();
+    if (!market) return "";
+    return WIDGET_DEEPLINK_TEMPLATE.replace("{market_name}", market);
+  }
 
   function parseNameLines(el) {
     return (el?.value || "")
@@ -3701,15 +3867,24 @@
       eventTime: "22 May, 2:30AM",
       eventType: "Event Type",
       bodyImageUrl: "Bottomsheet URL",
-      buttonDeeplink: "Deeplink",
+      buttonDeeplink: "auto from ticker",
     };
     tr.innerHTML = `
       <td class="aw-idx">${idx}</td>
-      ${WIDGET_ROW_KEYS.map(k => `
-        <td><input type="text" data-field="${k}" value="${escapeAttr(vals[k] || "")}"
-                   placeholder="${escapeAttr(placeholders[k] || k)}" autocomplete="off" /></td>`).join("")}
+      ${WIDGET_ROW_KEYS.map(k => {
+        const readonly = k === "buttonDeeplink" ? " readonly tabindex=\"-1\"" : "";
+        return `<td><input type="text" data-field="${k}" value="${escapeAttr(vals[k] || "")}"
+                   placeholder="${escapeAttr(placeholders[k] || k)}" autocomplete="off"${readonly} /></td>`;
+      }).join("")}
       <td><button type="button" class="aw-remove" title="Remove row" onclick="removeAlphaWidgetRow(this)">×</button></td>`;
     tbody.appendChild(tr);
+    const tickerInput = tr.querySelector('input[data-field="ticker"]');
+    const deeplinkInput = tr.querySelector('input[data-field="buttonDeeplink"]');
+    if (tickerInput && deeplinkInput) {
+      const sync = () => { deeplinkInput.value = widgetDeeplinkForTicker(tickerInput.value); };
+      tickerInput.addEventListener("input", sync);
+      sync();
+    }
     renumberAlphaWidgetRows();
     updateAlphaWidgetCount();
   }
@@ -3736,6 +3911,8 @@
       WIDGET_ROW_KEYS.forEach(k => {
         row[k] = (tr.querySelector(`input[data-field="${k}"]`)?.value || "").trim();
       });
+      // Always derive deeplink from ticker so a stale value can't sneak through.
+      row.buttonDeeplink = widgetDeeplinkForTicker(row.ticker);
       rows.push(row);
     });
     return rows;
@@ -3747,18 +3924,168 @@
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (!r.ticker) return `Row ${i + 1}: ticker is required.`;
-      if (seen.has(r.ticker)) return `Duplicate ticker '${r.ticker}'.`;
-      seen.add(r.ticker);
-      if (!r.eventTime) return `Row ${i + 1} (${r.ticker}): eventTime is required.`;
+      const market = r.ticker.toUpperCase();
+      if (seen.has(market)) return `Duplicate ticker '${market}'.`;
+      seen.add(market);
+      if (!r.eventTime) return `Row ${i + 1} (${market}): eventTime is required.`;
       if (!WIDGET_EVENT_TIME_RE.test(r.eventTime)) {
-        return `Row ${i + 1} (${r.ticker}): eventTime must look like '22 May, 2:30AM'.`;
+        return `Row ${i + 1} (${market}): eventTime must look like '22 May, 2:30AM'.`;
       }
-      for (const k of ["imageUrl", "eventType", "bodyImageUrl", "buttonDeeplink"]) {
-        if (!r[k]) return `Row ${i + 1} (${r.ticker}): ${k} is required.`;
+      for (const k of ["imageUrl", "eventType", "bodyImageUrl"]) {
+        if (!r[k]) return `Row ${i + 1} (${market}): ${k} is required.`;
       }
     }
     return null;
   }
+
+  // Map sheet header labels (and raw field keys) → row field keys.
+  const WIDGET_SHEET_HEADER_MAP = {
+    ticker: "ticker",
+    logo: "imageUrl",
+    imageurl: "imageUrl",
+    image_url: "imageUrl",
+    eventtime: "eventTime",
+    "event time": "eventTime",
+    event_time: "eventTime",
+    eventtype: "eventType",
+    "event type": "eventType",
+    event_type: "eventType",
+    bottomsheet: "bodyImageUrl",
+    bodyimageurl: "bodyImageUrl",
+    body_image_url: "bodyImageUrl",
+    deeplink: "buttonDeeplink",
+    buttondeeplink: "buttonDeeplink",
+    button_deeplink: "buttonDeeplink",
+  };
+
+  function normalizeSheetHeader(h) {
+    return String(h || "").replace(/^\uFEFF/, "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  // Minimal RFC4180-ish CSV parser (handles quotes and commas inside quotes).
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = "", i = 0, inQuotes = false;
+    const s = String(text || "").replace(/^\uFEFF/, "");
+    while (i < s.length) {
+      const ch = s[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') { cell += '"'; i += 2; continue; }
+          inQuotes = false; i++; continue;
+        }
+        cell += ch; i++; continue;
+      }
+      if (ch === '"') { inQuotes = true; i++; continue; }
+      if (ch === ",") { row.push(cell); cell = ""; i++; continue; }
+      if (ch === "\n") {
+        row.push(cell); rows.push(row); row = []; cell = ""; i++; continue;
+      }
+      if (ch === "\r") { i++; continue; }
+      cell += ch; i++;
+    }
+    if (cell.length || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => String(c).trim() !== ""));
+  }
+
+  function widgetRowsFromCsv(text) {
+    const table = parseCsv(text);
+    if (!table.length) return { error: "Sheet is empty." };
+    const headers = table[0].map(normalizeSheetHeader);
+    const colIndex = {};
+    headers.forEach((h, i) => {
+      const key = WIDGET_SHEET_HEADER_MAP[h] || WIDGET_SHEET_HEADER_MAP[h.replace(/ /g, "")];
+      if (key && colIndex[key] == null) colIndex[key] = i;
+    });
+    const required = ["ticker", "imageUrl", "eventTime", "eventType", "bodyImageUrl"];
+    const missing = required.filter(k => colIndex[k] == null);
+    if (missing.length) {
+      return {
+        error: `Missing required column(s): ${missing.join(", ")}. Expected headers: Ticker, Logo, Event Time, Event Type, Bottomsheet.`,
+      };
+    }
+    const rows = [];
+    for (let r = 1; r < table.length; r++) {
+      const line = table[r];
+      const get = (k) => String(line[colIndex[k]] ?? "").trim();
+      const ticker = get("ticker");
+      if (!ticker) continue; // skip blank lines
+      rows.push({
+        ticker,
+        imageUrl: get("imageUrl"),
+        eventTime: get("eventTime"),
+        eventType: get("eventType"),
+        bodyImageUrl: get("bodyImageUrl"),
+        buttonDeeplink: widgetDeeplinkForTicker(ticker),
+      });
+    }
+    if (!rows.length) return { error: "No data rows found (need a header row + at least one ticker)." };
+    return { rows };
+  }
+
+  function populateAlphaWidgetRowsFromSheet(rows, sourceLabel) {
+    const tbody = document.getElementById("alphaWidgetRows");
+    if (!tbody) return;
+    const capped = rows.slice(0, 100);
+    tbody.innerHTML = "";
+    capped.forEach(r => addAlphaWidgetRow(r));
+    if (!capped.length) addAlphaWidgetRow();
+    const extra = rows.length > capped.length ? ` (capped at 100; ${rows.length - capped.length} skipped)` : "";
+    setCreateStatus(
+      "alphaWidgetStatusMsg",
+      `Loaded ${capped.length} row${capped.length === 1 ? "" : "s"} from ${sourceLabel || "sheet"}${extra}.`,
+      "ok",
+    );
+  }
+
+  async function onAlphaWidgetSheetFile(ev) {
+    const file = ev.target?.files?.[0];
+    ev.target.value = ""; // allow re-uploading the same file
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = widgetRowsFromCsv(text);
+      if (parsed.error) {
+        setCreateStatus("alphaWidgetStatusMsg", parsed.error, "err");
+        return;
+      }
+      populateAlphaWidgetRowsFromSheet(parsed.rows, file.name);
+    } catch (err) {
+      setCreateStatus("alphaWidgetStatusMsg", "Could not read file: " + (err?.message || err), "err");
+    }
+  }
+
+  async function loadAlphaWidgetSheetUrl() {
+    const url = (document.getElementById("alphaWidgetSheetUrl")?.value || "").trim();
+    if (!url) {
+      setCreateStatus("alphaWidgetStatusMsg", "Paste a public Google Sheets link first.", "err");
+      return;
+    }
+    setCreateStatus("alphaWidgetStatusMsg", "Fetching sheet…", "warn");
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/fetch-sheet`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setCreateStatus("alphaWidgetStatusMsg", data.error || "Could not fetch sheet.", "err");
+        return;
+      }
+      const parsed = widgetRowsFromCsv(data.csv || "");
+      if (parsed.error) {
+        setCreateStatus("alphaWidgetStatusMsg", parsed.error, "err");
+        return;
+      }
+      populateAlphaWidgetRowsFromSheet(parsed.rows, "Google Sheet");
+    } catch (err) {
+      setCreateStatus("alphaWidgetStatusMsg", "Network error: " + (err?.message || err), "err");
+    }
+  }
+
+  const alphaWidgetSheetFile = document.getElementById("alphaWidgetSheetFile");
+  if (alphaWidgetSheetFile) alphaWidgetSheetFile.addEventListener("change", onAlphaWidgetSheetFile);
 
   async function loadAlphaCreateOptions() {
     const sel = document.getElementById("alphaCreateTenant");
@@ -3856,13 +4183,17 @@
       setCreateStatus("alphaCreateStatusMsg", "Add at least one screen name.", "err");
       return;
     }
-    const configRaw = (document.getElementById("alphaCreateConfig")?.value || "").trim();
-    if (!configRaw) {
-      setCreateStatus("alphaCreateStatusMsg", "Config JSON is required.", "err");
-      return;
+    const SCREEN_NAME_RE = /^us_perps_earn_details_(.+)_bs$/;
+    for (const name of names) {
+      if (!SCREEN_NAME_RE.test(name)) {
+        setCreateStatus(
+          "alphaCreateStatusMsg",
+          `Invalid name '${name}'. Expected us_perps_earn_details_{asset_name}_bs.`,
+          "err",
+        );
+        return;
+      }
     }
-    try { JSON.parse(configRaw); }
-    catch (e) { setCreateStatus("alphaCreateStatusMsg", "Config is not valid JSON: " + e.message, "err"); return; }
 
     const tenant_id   = document.getElementById("alphaCreateTenant")?.value || "";
     const status      = (document.getElementById("alphaCreateStatus")?.value || "").trim();
@@ -3877,7 +4208,7 @@
       const resp = await fetch(`${BACKEND}/api/alpha/create-screens`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_cookie: cookie, names, config: configRaw, tenant_id, status, description }),
+        body: JSON.stringify({ session_cookie: cookie, names, tenant_id, status, description }),
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -3950,6 +4281,181 @@
   if (alphaCreateNamesEl) alphaCreateNamesEl.addEventListener("input", updateAlphaCreateCount);
   loadAlphaCreateOptions();
   addAlphaWidgetRow(); // start with one empty row
+
+  // ── Alpha Update: list bottomsheet widgets + edit bodyImageUrl ──
+  let alphaUpdateWidgets = [];
+  let alphaUpdateBodyPath = [
+    "data", "bindings", 0, "mappings", "custom_earnings_bottomsheet_config", "bodyImageUrl",
+  ];
+  let alphaUpdateLoaded = false;
+
+  function showAlphaUpdateError(msg) {
+    const banner = document.getElementById("alphaUpdateErrorBanner");
+    const text = document.getElementById("alphaUpdateErrorText");
+    if (text) text.textContent = msg || "";
+    if (banner) banner.style.display = msg ? "flex" : "none";
+  }
+
+  function hideAlphaUpdateError() {
+    showAlphaUpdateError("");
+  }
+
+  async function loadAlphaUpdateWidgets() {
+    const cookie = cookieInput.value.trim();
+    const wrap = document.getElementById("alphaUpdateTableWrap");
+    const btn = document.getElementById("alphaUpdateRefreshBtn");
+    hideAlphaUpdateError();
+
+    if (!cookie) {
+      showAlphaUpdateError("Paste your session cookie in the sidebar first.");
+      if (wrap) wrap.innerHTML = `<div class="alpha-hint">Paste your session cookie, then hit Refresh to load widgets.</div>`;
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (wrap) wrap.innerHTML = `<div class="alpha-hint">Loading widgets…</div>`;
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/earnings-widgets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_cookie: cookie }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        showAlphaUpdateError(data.error || "Failed to load widgets.");
+        if (wrap) wrap.innerHTML = `<div class="alpha-hint">Could not load widgets.</div>`;
+        return;
+      }
+      alphaUpdateWidgets = Array.isArray(data.widgets) ? data.widgets : [];
+      if (Array.isArray(data.body_image_path) && data.body_image_path.length) {
+        alphaUpdateBodyPath = data.body_image_path;
+      }
+      alphaUpdateLoaded = true;
+      renderAlphaUpdateTable();
+    } catch (err) {
+      showAlphaUpdateError("Network error: " + (err?.message || err));
+      if (wrap) wrap.innerHTML = `<div class="alpha-hint">Network error.</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function renderAlphaUpdateTable() {
+    const wrap = document.getElementById("alphaUpdateTableWrap");
+    const countEl = document.getElementById("alphaUpdateCount");
+    const q = (document.getElementById("alphaUpdateSearch")?.value || "").trim().toLowerCase();
+    if (!wrap) return;
+
+    const filtered = alphaUpdateWidgets.filter(w => {
+      if (!q) return true;
+      const hay = `${w.market_name || ""} ${w.name || ""} ${w.bodyImageUrl || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (countEl) {
+      countEl.textContent = alphaUpdateLoaded
+        ? `${filtered.length}${q ? ` / ${alphaUpdateWidgets.length}` : ""} widget${filtered.length === 1 ? "" : "s"}`
+        : "";
+    }
+
+    if (!alphaUpdateLoaded) {
+      wrap.innerHTML = `<div class="alpha-hint" id="alphaUpdateEmpty">Paste your session cookie, then hit Refresh to load widgets.</div>`;
+      return;
+    }
+    if (!filtered.length) {
+      wrap.innerHTML = `<div class="alpha-hint">${alphaUpdateWidgets.length ? "No widgets match this filter." : "No custom_earnings_bottomsheet_* widgets found."}</div>`;
+      return;
+    }
+
+    const rows = filtered.map(w => {
+      const statusOn = String(w.status || "").toLowerCase() === "enable";
+      const statusBadge = w.status
+        ? `<span class="alpha-badge ${statusOn ? "on" : "off"}">${escapeHtml(w.status)}</span>`
+        : "";
+      return `
+        <tr data-widget-id="${escapeAttr(w.id)}">
+          <td>
+            <div class="au-market">${escapeHtml(w.market_name || "—")}</div>
+            <div class="au-name">${escapeHtml(w.name || "")}</div>
+          </td>
+          <td>${statusBadge}</td>
+          <td>
+            <input type="text" class="au-body-url" value="${escapeAttr(w.bodyImageUrl || "")}"
+                   placeholder="https://… bodyImageUrl" autocomplete="off" />
+          </td>
+          <td>
+            <button type="button" class="secondary au-save"
+                    onclick="saveAlphaUpdateBodyImage('${escapeAttr(w.id)}', this)">Save</button>
+          </td>
+          <td><span class="au-msg" data-msg-for="${escapeAttr(w.id)}"></span></td>
+        </tr>`;
+    }).join("");
+
+    wrap.innerHTML = `
+      <table class="alpha-update-table">
+        <thead>
+          <tr>
+            <th>Market</th>
+            <th>Status</th>
+            <th>bodyImageUrl</th>
+            <th></th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  async function saveAlphaUpdateBodyImage(widgetId, btn) {
+    const cookie = cookieInput.value.trim();
+    const row = btn?.closest?.("tr");
+    const input = row?.querySelector?.(".au-body-url");
+    const msgEl = row?.querySelector?.(".au-msg");
+    const value = (input?.value || "").trim();
+
+    hideAlphaUpdateError();
+    if (msgEl) { msgEl.textContent = ""; msgEl.className = "au-msg"; }
+
+    if (!cookie) {
+      showAlphaUpdateError("Paste your session cookie in the sidebar first.");
+      return;
+    }
+    if (!value) {
+      if (msgEl) { msgEl.textContent = "URL required"; msgEl.className = "au-msg err"; }
+      return;
+    }
+
+    const label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/alpha/update-widget`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          widget_id: widgetId,
+          session_cookie: cookie,
+          edits: [{ path: alphaUpdateBodyPath, value }],
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        const err = data.error || "Save failed.";
+        if (msgEl) { msgEl.textContent = "Failed"; msgEl.className = "au-msg err"; }
+        showAlphaUpdateError(err);
+        return;
+      }
+      const w = alphaUpdateWidgets.find(x => x.id === widgetId);
+      if (w) w.bodyImageUrl = value;
+      if (msgEl) { msgEl.textContent = "Saved"; msgEl.className = "au-msg ok"; }
+    } catch (err) {
+      if (msgEl) { msgEl.textContent = "Error"; msgEl.className = "au-msg err"; }
+      showAlphaUpdateError("Network error: " + (err?.message || err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
 
   function addHistory(address, results) {
     const now = new Date();
