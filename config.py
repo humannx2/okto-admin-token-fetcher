@@ -24,11 +24,11 @@ WIDGETS_RESOURCE = "engagement-service-widgets"
 # Widget preview URLs sometimes embed a `@{theme}` placeholder (e.g.
 # `.../app_images/@{theme}/swap.png`). The mobile app substitutes the active
 # theme's asset-folder name at render time. These are the concrete folder
-# names the placeholder resolves to on the image CDN (verified: the bare
-# `light`/`dark` folders 403, `light_okto`/`dark_okto` serve 200).
+# names the placeholder resolves to on the image CDN (same folders used by
+# IMAGE_TYPE_LIGHT / IMAGE_TYPE_DARK uploads).
 SDUI_THEME_MAP = {
-    "light": "light_okto",
-    "dark":  "dark_okto",
+    "light": "light_defi_sdk_dcx",
+    "dark":  "dark_defi_sdk_dcx",
 }
 # The placeholder token the map above expands. Kept as a constant so the
 # extractor and any future writer agree on the exact spelling.
