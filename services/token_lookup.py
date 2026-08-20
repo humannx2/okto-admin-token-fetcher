@@ -76,22 +76,17 @@ def _normalise_record(record: dict, cookies: dict) -> dict:
     network_name = first("network_name", "networkName") or populated_network.get("name")
     chain_id     = first("chain_id", "chainId") or populated_network.get("chain_id")
 
-    # Source of truth for the badge: the value exposed by the per-record
-    # audit-log endpoint. Falls back to the list payload's own
-    # `state` / `is_active` / `status` only when the logs endpoint is
-    # unreachable.
-    log_state = fetch_token_state(token_id, cookies)
-
+    # Source of truth for the badge: the list/dashboard record's own
+    # ``state`` / ``is_active`` (what the Okto admin show page displays).
+    # Audit-log ``state.after`` is only a fallback — preferring logs can
+    # surface a stale transition (e.g. FUNCTIONAL_PAUSED) after the record
+    # has already moved to ACTIVE.
     raw_state    = first("state", "status")
     raw_is_active = p.get("is_active")
     if not isinstance(raw_is_active, bool):
         raw_is_active = p.get("isActive")
 
-    if log_state:
-        state_label = log_state
-        is_active = log_state.strip().upper() == "ACTIVE"
-        state_source = "log"
-    elif isinstance(raw_state, str) and raw_state.strip():
+    if isinstance(raw_state, str) and raw_state.strip():
         state_label = raw_state.strip()
         is_active = state_label.upper() == "ACTIVE"
         state_source = "list"
@@ -100,9 +95,15 @@ def _normalise_record(record: dict, cookies: dict) -> dict:
         state_label = "ACTIVE" if is_active else "INACTIVE"
         state_source = "list"
     else:
-        is_active = False
-        state_label = "UNKNOWN"
-        state_source = "none"
+        log_state = fetch_token_state(token_id, cookies)
+        if log_state:
+            state_label = log_state
+            is_active = log_state.strip().upper() == "ACTIVE"
+            state_source = "log"
+        else:
+            is_active = False
+            state_label = "UNKNOWN"
+            state_source = "none"
 
     return {
         "token_id": token_id,
