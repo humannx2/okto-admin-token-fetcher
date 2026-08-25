@@ -2024,7 +2024,122 @@
     background: var(--surface2);
     display: flex;
     flex-direction: column;
+    gap: 12px;
+  }
+  .alpha-edit-card {
+    border: 1px solid var(--border-bright, var(--border));
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
     gap: 10px;
+  }
+  .alpha-edit-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding-bottom: 2px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 2px;
+  }
+  .alpha-edit-card-title {
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text);
+  }
+  .alpha-edit-card-hint {
+    font-family: var(--sans);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .alpha-edit-card-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .alpha-edit-card-actions button {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 550;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text-soft);
+    cursor: pointer;
+    line-height: 1.2;
+  }
+  .alpha-edit-card-actions button:hover {
+    border-color: var(--border-bright);
+    color: var(--text);
+  }
+  .alpha-edit-card-actions button.danger:hover {
+    border-color: var(--red);
+    color: var(--red);
+    background: var(--red-dim);
+  }
+  .alpha-edit-card-actions button[disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .alpha-config-fold {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface2);
+    padding: 0;
+  }
+  .alpha-config-fold > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-muted);
+    user-select: none;
+  }
+  .alpha-config-fold > summary::-webkit-details-marker { display: none; }
+  .alpha-config-fold > summary::before {
+    content: "";
+    width: 0;
+    height: 0;
+    border-left: 5px solid var(--text-muted);
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    transition: transform .15s ease;
+    flex: 0 0 auto;
+  }
+  .alpha-config-fold[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .alpha-config-fold-hint {
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-dim);
+    font-style: italic;
+  }
+  .alpha-config-fold[open] .alpha-config-fold-hint { display: none; }
+  .alpha-config-fold .alpha-json {
+    margin: 0 10px 10px;
+    border-radius: 8px;
+  }
+  .alpha-config-fold .alpha-config-fold-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 8px;
   }
   .alpha-edit-row { display: flex; flex-direction: column; gap: 5px; }
   .alpha-edit-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -2050,6 +2165,9 @@
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
     box-shadow: inset 0 1px 2px rgba(60,40,20,0.03);
   }
+  .alpha-edit-card .alpha-edit-input {
+    background: var(--surface2);
+  }
   .alpha-edit-input:focus {
     outline: none;
     border-color: var(--accent);
@@ -2063,9 +2181,7 @@
   .alpha-edit-dims {
     display: flex;
     gap: 8px;
-    margin-top: 8px;
-    padding-left: 10px;
-    border-left: 2px solid var(--border);
+    margin-top: 2px;
   }
   .alpha-edit-dim { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
   .alpha-edit-dim-label {
@@ -2163,6 +2279,13 @@
           </svg>
           Alpha Update
           <span class="nav-badge update">Update</span>
+        </div>
+        <div class="nav-item" data-panel="homepage" onclick="switchPanel('homepage', this)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2.5 7.5L8 2.5l5.5 5"/>
+            <path d="M4 7v5.5h8V7"/>
+          </svg>
+          Homepage
         </div>
         <div class="nav-item" data-panel="export" onclick="switchPanel('export', this)">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -2422,6 +2545,45 @@
                 <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18"/><path d="M8 8v13"/>
               </svg>
               Select a screen to view its slots and widgets
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Homepage · Widgets (browse + edit preview_url / deeplink) -->
+    <div class="panel" id="panel-homepage">
+      <div class="panel-header">
+        <div>
+          <h2><em>Homepage</em></h2>
+          <p>Browse labelled homepage widgets and edit their preview URLs, deeplinks, and dimensions.</p>
+        </div>
+        <button type="button" class="secondary alpha-refresh-btn" id="homepageRefreshBtn" onclick="refreshHomepage()" title="Reload widgets and the selected widget">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2v3h-3"/>
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
+      <div class="panel-body">
+        <div class="error-banner" id="homepageErrorBanner">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3m0 2.5v.5"/></svg>
+          <span id="homepageErrorText"></span>
+        </div>
+        <div class="alpha-layout">
+          <div class="alpha-screens">
+            <div class="section-label"><em>Widgets</em></div>
+            <div class="alpha-screen-list" id="homepageWidgetList">
+              <div class="alpha-hint">Loading widgets…</div>
+            </div>
+            <div class="alpha-note">Tap a name to copy its widget&nbsp;ID.</div>
+          </div>
+          <div class="alpha-detail" id="homepageDetail">
+            <div class="empty-state" id="homepageEmptyState">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+                <path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>
+              </svg>
+              Select a widget to view and edit its config
             </div>
           </div>
         </div>
@@ -2745,6 +2907,10 @@
 
     if (name === "alpha-update" && !alphaUpdateLoaded) {
       loadAlphaUpdateWidgets();
+    }
+    if (name === "homepage" && homepageWidgets.length && !homepageSelectedId) {
+      // Auto-select the first configured widget when opening the tab.
+      selectHomepageWidget(homepageWidgets[0].widget_id);
     }
   }
 
@@ -3225,6 +3391,17 @@
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span><span>Generating banners…</span>`;
 
+    // Resolve the logo in the browser first. api.dexscreener.com often
+    // times out from the Flask host (corp proxy), while the browser can
+    // still reach it — same path the avatar already uses. Pass the CDN
+    // URL through so the server only fetches image bytes.
+    const logoUrl = await fetchTokenLogo(address);
+    if (!logoUrl) {
+      btn.disabled = false;
+      btn.innerHTML = `${AVATAR_ERROR_SVG}<span>No DEX Screener logo for this token — click to retry</span>`;
+      return;
+    }
+
     const themes = ["light", "dark"];
     // Pass the Okto-reported symbol and name along as separate signals.
     // Backend prefers symbol (ticker style), falls back to name (sentence
@@ -3238,6 +3415,7 @@
     // (backend handles the fallback so the URL stays stable across both
     // states except for this param).
     const copyParam = copy ? `&copy=${encodeURIComponent(copy)}` : "";
+    const logoParam = `&logo_url=${encodeURIComponent(logoUrl)}`;
     // Per-click cache buster so each Generate-banners press fetches a
     // fresh PNG. Without this, a stale browser cache (or service worker)
     // would silently serve last session's render — painful while we're
@@ -3245,7 +3423,7 @@
     const cacheBuster = `&t=${Date.now()}`;
     const urls = themes.map(theme => ({
       theme,
-      url: `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${cacheBuster}`,
+      url: `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${logoParam}${cacheBuster}`,
     }));
 
     // Pre-check that the first banner renders OK so we can show a useful
@@ -3256,9 +3434,14 @@
     try {
       const probe = await fetch(urls[0].url, { cache: "no-store" });
       if (!probe.ok) {
+        let detail = "";
+        try {
+          const body = await probe.json();
+          detail = body && body.error ? `: ${body.error}` : "";
+        } catch (_) { /* non-JSON */ }
         const msg = probe.status === 404
           ? "No DEX Screener logo for this token"
-          : `Banner render failed (${probe.status})`;
+          : `Banner render failed (${probe.status}${detail})`;
         btn.disabled = false;
         btn.innerHTML = `${AVATAR_ERROR_SVG}<span>${escapeHtml(msg)} — click to retry</span>`;
         return;
@@ -3285,9 +3468,9 @@
 
     banners.querySelectorAll(".token-banner").forEach(el => {
       const theme = el.dataset.theme;
-      // Reuse the same cacheBuster as the probe so the <img>, copy, and
-      // download all hit the exact same cached response within one click.
-      const url = `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${cacheBuster}`;
+      // Reuse the same cacheBuster + logo_url as the probe so the <img>,
+      // copy, and download all hit the exact same cached response.
+      const url = `/api/render-banner?theme=${theme}&address=${encodeURIComponent(address)}${symParam}${nameParam}${copyParam}${logoParam}${cacheBuster}`;
       const img = el.querySelector("img");
       img.onload  = () => img.classList.add("loaded");
       img.onerror = () => {
@@ -3387,6 +3570,9 @@
   document.addEventListener("click", e => {
     const btn = e.target.closest(".copy-btn[data-copy]");
     if (!btn) return;
+    // Keep copy clicks inside <summary> from toggling the config fold.
+    e.preventDefault();
+    e.stopPropagation();
     copyText(btn.getAttribute("data-copy"), btn);
   });
 
@@ -3559,31 +3745,90 @@
         </div>
         <div class="alpha-kv">id: ${escapeHtml(w.id ?? "—")} ${copyButton(w.id)}</div>
         ${renderAlphaEdit(w)}
-        <div class="alpha-json-head">
-          <span>widget config</span>
-          ${copyButton(pretty)}
-        </div>
-        <pre class="alpha-json">${escapeHtml(pretty)}</pre>
+        ${renderWidgetConfigFold(pretty)}
       </div>`;
   }
 
-  // Per-widget edit block: one box per preview_url / deeplink. Empty box means
-  // "keep existing" — the current value is shown as a placeholder + muted code.
-  function renderAlphaEdit(w) {
-    const editables = Array.isArray(w.editables) ? w.editables : [];
-    if (!editables.length) return "";
-    const rows = editables.map(e => {
-      const dims = Array.isArray(e.dimensions) ? e.dimensions : [];
-      const dimsHtml = dims.length ? `
-        <div class="alpha-edit-dims">
-          ${dims.map(d => `
-            <label class="alpha-edit-dim">
-              <span class="alpha-edit-dim-label">${escapeHtml(d.label)}</span>
-              <input type="number" class="alpha-edit-input alpha-edit-dim-input" data-path="${escapeAttr(JSON.stringify(d.path))}"
-                     placeholder="${escapeAttr(String(d.value))}" title="current: ${escapeAttr(String(d.value))}" autocomplete="off" />
-            </label>`).join("")}
-        </div>` : "";
-      return `
+  function renderWidgetConfigFold(pretty) {
+    return `
+      <details class="alpha-config-fold">
+        <summary>
+          <span>widget config</span>
+          <span class="alpha-config-fold-hint">tap to expand</span>
+        </summary>
+        <div class="alpha-config-fold-tools">${copyButton(pretty)}</div>
+        <pre class="alpha-json">${escapeHtml(pretty)}</pre>
+      </details>`;
+  }
+
+  // Group editables that live on the same SDUI component into one card:
+  // preview_url + width/height + on_tap (and any sibling navigation routes).
+  // Component key = path prefix before ``data`` / top-level ``commands``.
+  function editableComponentKey(path) {
+    if (!Array.isArray(path)) return "";
+    const dataIdx = path.indexOf("data");
+    if (dataIdx >= 0) return JSON.stringify(path.slice(0, dataIdx));
+    const cmdIdx = path.indexOf("commands");
+    if (cmdIdx >= 0) return JSON.stringify(path.slice(0, cmdIdx));
+    return JSON.stringify(path.slice(0, Math.max(0, path.length - 1)));
+  }
+
+  function parseComponentPath(key) {
+    try { return JSON.parse(key); } catch { return null; }
+  }
+
+  function groupEditablesIntoCards(editables) {
+    const order = [];
+    const byKey = new Map();
+    for (const e of editables) {
+      const key = editableComponentKey(e.path);
+      let card = byKey.get(key);
+      if (!card) {
+        card = { preview: null, deeplinks: [], componentPath: parseComponentPath(key) };
+        byKey.set(key, card);
+        order.push(card);
+      }
+      if (e.kind === "preview_url") {
+        // Prefer the first preview_url on a component; extra ones become
+        // their own card via a synthetic key so nothing is dropped.
+        if (!card.preview) {
+          card.preview = e;
+        } else {
+          const extra = {
+            preview: e,
+            deeplinks: [],
+            componentPath: parseComponentPath(editableComponentKey(e.path)),
+          };
+          order.push(extra);
+        }
+      } else if (e.kind === "deeplink") {
+        card.deeplinks.push(e);
+      } else {
+        // Unknown kinds ride along as deeplink-shaped rows.
+        card.deeplinks.push(e);
+      }
+    }
+    return order;
+  }
+
+  function canMutateComponentPath(path) {
+    return Array.isArray(path)
+      && path.length > 0
+      && Number.isInteger(path[path.length - 1]);
+  }
+
+  function renderEditableField(e, { withDims = false } = {}) {
+    const dims = withDims && Array.isArray(e.dimensions) ? e.dimensions : [];
+    const dimsHtml = dims.length ? `
+      <div class="alpha-edit-dims">
+        ${dims.map(d => `
+          <label class="alpha-edit-dim">
+            <span class="alpha-edit-dim-label">${escapeHtml(d.label)}</span>
+            <input type="number" class="alpha-edit-input alpha-edit-dim-input" data-path="${escapeAttr(JSON.stringify(d.path))}"
+                   placeholder="${escapeAttr(String(d.value))}" title="current: ${escapeAttr(String(d.value))}" autocomplete="off" />
+          </label>`).join("")}
+      </div>` : "";
+    return `
       <div class="alpha-edit-row">
         <div class="alpha-edit-meta">
           <span class="alpha-badge ${e.kind === "deeplink" ? "meta" : "on"}">${escapeHtml(e.label || e.kind)}</span>
@@ -3593,16 +3838,124 @@
                placeholder="leave empty to keep current" autocomplete="off" spellcheck="false" />
         ${dimsHtml}
       </div>`;
+  }
+
+  // Per-widget edit block: one card per placement (preview_url + dims + on_tap).
+  // Empty box means "keep existing". ``saveFn`` is Alpha vs Homepage.
+  function renderAlphaEdit(w, saveFn = "saveAlphaWidget") {
+    const editables = Array.isArray(w.editables) ? w.editables : [];
+    if (!editables.length) return "";
+    const mutateApi = saveFn === "saveHomepageWidget"
+      ? "/api/homepage/mutate-card"
+      : "/api/alpha/mutate-card";
+    const refreshKind = saveFn === "saveHomepageWidget" ? "homepage" : "alpha";
+    const cards = groupEditablesIntoCards(editables);
+    const cardsHtml = cards.map((card, i) => {
+      const parts = [];
+      if (card.preview) parts.push(renderEditableField(card.preview, { withDims: true }));
+      card.deeplinks.forEach(d => parts.push(renderEditableField(d)));
+      if (!parts.length) return "";
+      const pathJson = JSON.stringify(card.componentPath || []);
+      const mutable = canMutateComponentPath(card.componentPath);
+      const disabled = mutable ? "" : " disabled title=\"This card is not a list entry and cannot be duplicated or discarded\"";
+      return `
+        <div class="alpha-edit-card" data-component-path="${escapeAttr(pathJson)}">
+          <div class="alpha-edit-card-head">
+            <span class="alpha-edit-card-title">Card ${i + 1}</span>
+            <span class="alpha-edit-card-hint">preview · size · on_tap</span>
+            <div class="alpha-edit-card-actions">
+              <button type="button"${disabled}
+                onclick="mutateWidgetCard('${escapeAttr(w.id)}', 'duplicate', this)">Duplicate</button>
+              <button type="button" class="danger"${disabled}
+                onclick="mutateWidgetCard('${escapeAttr(w.id)}', 'discard', this)">Discard</button>
+            </div>
+          </div>
+          ${parts.join("")}
+        </div>`;
     }).join("");
     return `
-      <div class="alpha-edit" data-widget-id="${escapeAttr(w.id)}">
+      <div class="alpha-edit" data-widget-id="${escapeAttr(w.id)}"
+           data-mutate-api="${escapeAttr(mutateApi)}" data-refresh="${escapeAttr(refreshKind)}">
         <div class="alpha-json-head"><span>edit preview URLs &amp; deeplinks</span></div>
-        ${rows}
+        ${cardsHtml}
         <div class="alpha-edit-actions">
-          <button type="button" class="secondary" onclick="saveAlphaWidget('${escapeAttr(w.id)}', this)">Save</button>
+          <button type="button" class="secondary" onclick="${saveFn}('${escapeAttr(w.id)}', this)">Save</button>
           <span class="alpha-edit-status" data-status-for="${escapeAttr(w.id)}"></span>
         </div>
       </div>`;
+  }
+
+  async function mutateWidgetCard(widgetId, action, btn) {
+    const cardEl = btn.closest(".alpha-edit-card");
+    const container = btn.closest(".alpha-edit");
+    const statusEl = container
+      ? container.querySelector(`.alpha-edit-status[data-status-for="${cssEscape(widgetId)}"]`)
+      : null;
+    const setStatus = (msg, cls) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.className = "alpha-edit-status" + (cls ? " " + cls : "");
+    };
+    if (!cardEl || !container) return;
+
+    let componentPath;
+    try {
+      componentPath = JSON.parse(cardEl.dataset.componentPath || "null");
+    } catch {
+      setStatus("Invalid card path.", "err");
+      return;
+    }
+    if (!canMutateComponentPath(componentPath)) {
+      setStatus("This card cannot be mutated.", "err");
+      return;
+    }
+
+    if (action === "discard") {
+      const label = cardEl.querySelector(".alpha-edit-card-title")?.textContent?.trim() || "this card";
+      if (!confirm(`Discard ${label}? Other cards will be left unchanged.`)) return;
+    }
+
+    const cookie = cookieInput.value.trim();
+    if (!isCookieValid(cookie)) {
+      setStatus("Paste your session cookie first.", "err");
+      return;
+    }
+
+    const api = container.dataset.mutateApi || "/api/alpha/mutate-card";
+    const refreshKind = container.dataset.refresh || "alpha";
+    const actionBtns = cardEl.querySelectorAll(".alpha-edit-card-actions button");
+    actionBtns.forEach(b => { b.disabled = true; });
+    setStatus(action === "duplicate" ? "Duplicating…" : "Discarding…", "");
+
+    try {
+      const resp = await fetch(`${BACKEND}${api}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          widget_id: widgetId,
+          session_cookie: cookie,
+          action,
+          component_path: componentPath,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(data.error || "Mutation failed.", "err");
+        if (refreshKind === "homepage") showHomepageError(data.error || "Mutation failed.");
+        else showAlphaError(data.error || "Mutation failed.");
+        return;
+      }
+      setStatus(action === "duplicate" ? "Card duplicated." : "Card discarded.", "ok");
+      if (refreshKind === "homepage") {
+        if (homepageSelectedId) await selectHomepageWidget(homepageSelectedId);
+      } else if (alphaSelectedId) {
+        await selectAlphaScreen(alphaSelectedId);
+      }
+    } catch (err) {
+      setStatus("Network error: " + (err?.message || err), "err");
+    } finally {
+      actionBtns.forEach(b => { b.disabled = false; });
+    }
   }
 
   async function saveAlphaWidget(widgetId, btn) {
@@ -3680,6 +4033,11 @@
 
     const scr = alphaScreens.find(s => s.screen_id === alphaCurrentDetail.screen_id);
     const label = scr ? scr.label : alphaCurrentDetail.screen_id;
+    openSduiImagePreview(imgs, label, alphaCurrentDetail.screen_id, showAlphaError);
+  }
+
+  function openSduiImagePreview(imgs, label, metaId, showError) {
+    if (!Array.isArray(imgs) || !imgs.length) return;
 
     const direct     = imgs.filter(i => !i.themed && i.resolvable);
     const themed     = imgs.filter(i =>  i.themed && i.resolvable);
@@ -3774,7 +4132,7 @@
 </style></head>
 <body>
   <h1>Image Preview — ${escapeHtml(label)}</h1>
-  <div class="meta">${escapeHtml(alphaCurrentDetail.screen_id)} · ${imgs.length} image${imgs.length === 1 ? "" : "s"}</div>
+  <div class="meta">${escapeHtml(metaId)} · ${imgs.length} image${imgs.length === 1 ? "" : "s"}</div>
   ${directHtml}
   ${themedHtml}
   ${unresolvedHtml}
@@ -3791,7 +4149,9 @@
 
     const w = window.open("", "_blank");
     if (!w) {
-      showAlphaError("Popup blocked — allow popups to open the image preview.");
+      if (typeof showError === "function") {
+        showError("Popup blocked — allow popups to open the image preview.");
+      }
       return;
     }
     w.document.open();
@@ -3814,6 +4174,215 @@
   }
 
   loadAlphaScreens();
+
+  // ─────────────────────────────────────────────
+  // Homepage SDUI: labelled widgets → edit preview_url / deeplink
+  let homepageWidgets = [];
+  let homepageSelectedId = null;
+  let homepageCurrentDetail = null;
+
+  const homepageWidgetListEl = document.getElementById("homepageWidgetList");
+  const homepageDetailEl     = document.getElementById("homepageDetail");
+
+  async function loadHomepageWidgets() {
+    try {
+      const resp = await fetch(`${BACKEND}/api/homepage/widgets`);
+      const data = await resp.json();
+      homepageWidgets = Array.isArray(data.widgets) ? data.widgets : [];
+    } catch {
+      homepageWidgets = [];
+    }
+    renderHomepageWidgets();
+    const panel = document.getElementById("panel-homepage");
+    if (panel && panel.classList.contains("active") && homepageWidgets.length && !homepageSelectedId) {
+      selectHomepageWidget(homepageWidgets[0].widget_id);
+    }
+  }
+
+  function renderHomepageWidgets() {
+    if (!homepageWidgetListEl) return;
+    if (!homepageWidgets.length) {
+      homepageWidgetListEl.innerHTML = `<div class="alpha-hint">No widgets configured.</div>`;
+      return;
+    }
+    homepageWidgetListEl.innerHTML = "";
+    homepageWidgets.forEach(w => {
+      const row = document.createElement("div");
+      row.className = "alpha-screen-row" + (w.widget_id === homepageSelectedId ? " selected" : "");
+      row.innerHTML = `
+        <div class="alpha-screen-label">
+          ${escapeHtml(w.label)}
+          <span class="alpha-copy-hint">tap to copy id</span>
+        </div>
+        <div class="alpha-screen-id">${escapeHtml(w.widget_id)}</div>`;
+      row.addEventListener("click", () => {
+        copyText(w.widget_id);
+        selectHomepageWidget(w.widget_id);
+      });
+      homepageWidgetListEl.appendChild(row);
+    });
+  }
+
+  async function selectHomepageWidget(widgetId) {
+    homepageSelectedId = widgetId;
+    renderHomepageWidgets();
+    hideHomepageError();
+
+    const cookie = cookieInput.value.trim();
+    if (!isCookieValid(cookie)) {
+      showHomepageError("Paste your session cookie in the sidebar first.");
+      homepageDetailEl.innerHTML = `<div class="empty-state">Cookie required to load widget details.</div>`;
+      return;
+    }
+
+    homepageDetailEl.innerHTML = `<div class="alpha-hint">Loading widget…</div>`;
+
+    try {
+      const resp = await fetch(`${BACKEND}/api/homepage/widget-detail`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ widget_id: widgetId, session_cookie: cookie }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        showHomepageError(data.error || "Unknown error");
+        homepageDetailEl.innerHTML = `<div class="empty-state">Could not load widget details.</div>`;
+        return;
+      }
+      renderHomepageDetail(data);
+    } catch (err) {
+      showHomepageError("Network error: " + (err?.message || err));
+      homepageDetailEl.innerHTML = `<div class="empty-state">Could not load widget details.</div>`;
+    }
+  }
+
+  function renderHomepageDetail(detail) {
+    homepageCurrentDetail = detail;
+    const w = detail.widget;
+    if (!w) {
+      homepageDetailEl.innerHTML = `<div class="empty-state">Widget not found.</div>`;
+      return;
+    }
+    const imgs = Array.isArray(w.preview_images) ? w.preview_images : [];
+    const imageCount = imgs.length;
+    let pretty;
+    try {
+      pretty = typeof w.config === "string" ? w.config : JSON.stringify(w.config, null, 2);
+    } catch {
+      pretty = String(w.config);
+    }
+    const toolbar = `
+      <div class="alpha-detail-toolbar">
+        <span class="alpha-toolbar-count">1 widget</span>
+        <div class="spacer" style="flex:1"></div>
+        ${imageCount
+          ? `<button type="button" class="secondary" onclick="openHomepageImagePreview()">
+               Preview images (${imageCount})
+               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-left:2px;">
+                 <path d="M6 3h7v7"/><path d="M13 3L6.5 9.5"/><path d="M11 9v3.5H3.5V5H7"/>
+               </svg>
+             </button>`
+          : `<span class="alpha-note" style="font-style:normal;">No preview images on this widget</span>`}
+      </div>`;
+    homepageDetailEl.innerHTML = toolbar + `
+      <div class="alpha-slot">
+        <div class="alpha-slot-head">
+          <span class="alpha-slot-name">${escapeHtml(w.name || "widget")}</span>
+          ${w.status ? `<span class="alpha-badge ${String(w.status).toLowerCase() === "enable" ? "on" : "off"}">${escapeHtml(w.status)}</span>` : ""}
+        </div>
+        <div class="alpha-slot-body">
+          <div class="alpha-widget">
+            <div class="alpha-kv">id: ${escapeHtml(w.id ?? "—")} ${copyButton(w.id)}</div>
+            ${w.widget_type ? `<div class="alpha-kv">type: ${escapeHtml(w.widget_type)}</div>` : ""}
+            ${renderAlphaEdit(w, "saveHomepageWidget")}
+            ${renderWidgetConfigFold(pretty)}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  async function saveHomepageWidget(widgetId, btn) {
+    const container = document.querySelector(`.alpha-edit[data-widget-id="${cssEscape(widgetId)}"]`);
+    const statusEl = document.querySelector(`.alpha-edit-status[data-status-for="${cssEscape(widgetId)}"]`);
+    const setStatus = (msg, cls) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.className = "alpha-edit-status" + (cls ? " " + cls : "");
+    };
+    if (!container) return;
+
+    const edits = [];
+    container.querySelectorAll(".alpha-edit-input").forEach(inp => {
+      const val = inp.value.trim();
+      if (!val) return;
+      try {
+        edits.push({ path: JSON.parse(inp.dataset.path), value: val });
+      } catch { /* ignore malformed path */ }
+    });
+
+    if (!edits.length) { setStatus("Nothing to update — all boxes empty.", "warn"); return; }
+
+    const cookie = cookieInput.value.trim();
+    if (!isCookieValid(cookie)) { setStatus("Paste your session cookie first.", "err"); return; }
+
+    btn.disabled = true;
+    setStatus("Saving…", "");
+    try {
+      const resp = await fetch(`${BACKEND}/api/homepage/update-widget`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ widget_id: widgetId, session_cookie: cookie, edits }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setStatus(data.error || "Save failed.", "err");
+        showHomepageError(data.error || "Save failed.");
+        return;
+      }
+      setStatus(`Saved ${data.updated} value${data.updated === 1 ? "" : "s"}.`, "ok");
+      if (homepageSelectedId) await selectHomepageWidget(homepageSelectedId);
+    } catch (err) {
+      setStatus("Network error: " + (err?.message || err), "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function showHomepageError(msg) {
+    const banner = document.getElementById("homepageErrorBanner");
+    const text = document.getElementById("homepageErrorText");
+    if (text) text.textContent = msg;
+    if (banner) banner.style.display = "flex";
+  }
+  function hideHomepageError() {
+    const banner = document.getElementById("homepageErrorBanner");
+    if (banner) banner.style.display = "none";
+  }
+
+  function openHomepageImagePreview() {
+    if (!homepageCurrentDetail?.widget) return;
+    const imgs = Array.isArray(homepageCurrentDetail.widget.preview_images)
+      ? homepageCurrentDetail.widget.preview_images : [];
+    if (!imgs.length) return;
+
+    const entry = homepageWidgets.find(w => w.widget_id === homepageCurrentDetail.widget_id);
+    const label = entry ? entry.label : (homepageCurrentDetail.widget.name || homepageCurrentDetail.widget_id);
+    openSduiImagePreview(imgs, label, homepageCurrentDetail.widget_id, showHomepageError);
+  }
+
+  async function refreshHomepage() {
+    const btn = document.getElementById("homepageRefreshBtn");
+    if (btn) btn.classList.add("refreshing");
+    hideHomepageError();
+    try {
+      await loadHomepageWidgets();
+      if (homepageSelectedId) await selectHomepageWidget(homepageSelectedId);
+    } finally {
+      if (btn) btn.classList.remove("refreshing");
+    }
+  }
+
+  loadHomepageWidgets();
 
   // ── Alpha bulk creators (screens + widgets) ──────
   const alphaCreateNamesEl = document.getElementById("alphaCreateNames");

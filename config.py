@@ -43,6 +43,14 @@ ALPHA_SCREENS = [
     {"label": "Body",   "screen_id": "6799ed69-2b0f-4812-8be1-8d8a403d76b8"},
 ]
 
+# The labelled SDUI widgets surfaced under the dashboard's "Homepage" tab.
+# Same preview_url / deeplink / dimension edit flow as Alpha Screens, but
+# pinned directly to widget records (no screen → slots join). Extend the
+# list to add more homepage widgets without touching routes/services.
+HOMEPAGE_WIDGETS = [
+    {"label": "Carousel", "widget_id": "48762b08-edf6-4ed1-8d63-973c7c859a94"},
+]
+
 # AdminJS resource id backing SDUI screens. New screens are created via the
 # resource-level `actions/new` endpoint (multipart form), which accepts
 # `name`, `description`, `status`, `tenantId`, and a stringified `config`.

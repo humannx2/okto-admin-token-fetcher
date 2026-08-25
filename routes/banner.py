@@ -30,6 +30,10 @@ def render_banner():
                  BANNER_HEADLINE_CHAR_BUDGET - len(ticker) characters so
                  the combined headline can never exceed the budget the
                  frontend's char counter advertises.
+      - logo_url:(optional) DEX Screener CDN image URL already resolved
+                 by the browser. When present, skips the server-side
+                 api.dexscreener.com lookup (which often times out behind
+                 corp proxies). Host must be in PROXY_IMAGE_HOSTS.
 
     The response is a PNG with a circular-masked, supersampled logo
     overlaid at BANNER_LOGO_RECT and the new ticker text drawn at
@@ -41,6 +45,7 @@ def render_banner():
     symbol_override = (request.args.get("symbol") or "").strip()
     name_override   = (request.args.get("name") or "").strip()
     copy_override   = (request.args.get("copy") or "").strip()
+    logo_url        = (request.args.get("logo_url") or "").strip()
 
     png, error, status = render_banner_png(
         theme=theme,
@@ -48,6 +53,7 @@ def render_banner():
         symbol_override=symbol_override,
         name_override=name_override,
         copy_override=copy_override,
+        logo_url=logo_url,
     )
     if error:
         return jsonify({"error": error}), status

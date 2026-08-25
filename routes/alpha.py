@@ -18,6 +18,7 @@ from config import (
 from services.sdui import (
     get_screen_detail,
     update_widget,
+    mutate_widget_card,
     bulk_create_screens,
     bulk_create_widgets,
     fetch_google_sheet_csv,
@@ -145,6 +146,33 @@ def alpha_update_widget():
 
     cookies = {"okto-admin": session_cookie}
     result, error, status = update_widget(widget_id, edits, cookies)
+
+    if error:
+        return jsonify({"error": error}), status
+
+    return jsonify(result)
+
+
+@alpha_bp.route("/api/alpha/mutate-card", methods=["POST"])
+def alpha_mutate_card():
+    """Duplicate or discard one card component inside a widget config."""
+    body = request.json or {}
+    widget_id      = (body.get("widget_id") or "").strip()
+    session_cookie = (body.get("session_cookie") or "").strip()
+    action         = (body.get("action") or "").strip()
+    component_path = body.get("component_path")
+
+    if not widget_id:
+        return jsonify({"error": "widget_id is required."}), 400
+    if not session_cookie:
+        return jsonify({"error": "Session cookie is required."}), 400
+    if not isinstance(component_path, list):
+        return jsonify({"error": "component_path must be an array."}), 400
+
+    cookies = {"okto-admin": session_cookie}
+    result, error, status = mutate_widget_card(
+        widget_id, action, component_path, cookies,
+    )
 
     if error:
         return jsonify({"error": error}), status

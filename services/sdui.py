@@ -5,6 +5,7 @@ Mirrors the ``services/token_lookup.py`` contract — every entrypoint returns
 ``error_message`` populated, so route handlers stay thin.
 """
 
+import copy
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -104,6 +105,41 @@ def get_screen_detail(screen_id: str, cookies: dict):
         })
 
     return {"screen_id": screen_id, "slots": slot_rows}, None, 200
+
+
+def get_widget_detail(widget_id: str, cookies: dict):
+    """Fetch one widget record and normalise it for the Homepage editor.
+
+    Same editables / preview_images shape as widgets nested under
+    ``get_screen_detail``, but loaded directly via the AdminJS widget edit
+    endpoint (no screen → slots join).
+
+    Returns ``(detail, error, status)``. ``detail`` is shaped as::
+
+        {"widget_id": "<uuid>", "widget": {id, name, ..., config,
+         preview_images, editables}}
+    """
+    widget_id = (widget_id or "").strip()
+    if not widget_id:
+        return None, "widget_id is required.", 400
+
+    record, error, status = _fetch_json(lambda: get_widget_record(widget_id, cookies))
+    if error:
+        return None, error, status
+
+    params = (record.get("record") or {}).get("params") or {}
+    if not params:
+        return None, "Widget record returned no params.", 502
+
+    widget = _normalise_widget({
+        "id":          params.get("id") or widget_id,
+        "name":        params.get("name"),
+        "description": params.get("description"),
+        "status":      params.get("status"),
+        "widget_type": params.get("widget_type"),
+        "config":      params.get("config"),
+    })
+    return {"widget_id": widget_id, "widget": widget}, None, 200
 
 
 def list_earnings_bottomsheet_widgets(cookies: dict):
@@ -240,6 +276,107 @@ def update_widget(widget_id: str, edits: list, cookies: dict):
         return None, f"Save rejected: {notice.get('message') or 'unknown error'}", 422
 
     return {"widget_id": widget_id, "updated": updated, "skipped": skipped}, None, 200
+
+
+def mutate_widget_card(widget_id: str, action: str, component_path: list, cookies: dict):
+    """Duplicate or discard one card component inside a widget's config.
+
+    ``component_path`` locates the card node (e.g. ``["children", 2]``). The
+    parent of the final index must be a list — only that list entry is
+    cloned or removed; every other sibling stays untouched.
+
+    ``action`` is ``"duplicate"`` (insert a deep copy immediately after the
+    source) or ``"discard"`` (remove the entry).
+
+    Returns ``(result, error, status)``. ``result`` =
+    ``{"widget_id", "action", "component_path", "index"}``.
+    """
+    widget_id = (widget_id or "").strip()
+    action = (action or "").strip().lower()
+    if not widget_id:
+        return None, "widget_id is required.", 400
+    if action not in ("duplicate", "discard"):
+        return None, "action must be 'duplicate' or 'discard'.", 400
+    if not isinstance(component_path, list) or not component_path:
+        return None, "component_path must be a non-empty array.", 400
+
+    csrf_token = fetch_csrf_token(cookies)
+    if not csrf_token:
+        return None, "Could not obtain CSRF token; please re-login to the Okto admin and retry.", 502
+
+    record, error, status = _fetch_json(lambda: get_widget_record(widget_id, cookies))
+    if error:
+        return None, error, status
+
+    params = (record.get("record") or {}).get("params") or {}
+    raw_config = params.get("config")
+    try:
+        config = json.loads(raw_config) if isinstance(raw_config, str) else raw_config
+    except ValueError:
+        return None, "Widget config is not valid JSON; refusing to overwrite.", 502
+    if not isinstance(config, (dict, list)):
+        return None, "Widget config has an unexpected shape; refusing to overwrite.", 502
+
+    ok, err = _mutate_list_entry(config, component_path, action)
+    if not ok:
+        return None, err, 409
+
+    fields = {
+        "name":        params.get("name", ""),
+        "description": params.get("description", ""),
+        "status":      params.get("status", ""),
+        "widget_type": params.get("widget_type", ""),
+        "config":      json.dumps(config, ensure_ascii=False),
+    }
+
+    saved, error, status = _fetch_json(
+        lambda: save_widget_record(widget_id, fields, cookies, csrf_token)
+    )
+    if error:
+        return None, error, status
+
+    rec_errors = (saved.get("record") or {}).get("errors") or {}
+    notice = saved.get("notice") or {}
+    if rec_errors:
+        first = next(iter(rec_errors.values()), {})
+        msg = first.get("message") if isinstance(first, dict) else str(first)
+        return None, f"Save rejected: {msg or 'validation error'}", 422
+    if notice.get("type") == "error":
+        return None, f"Save rejected: {notice.get('message') or 'unknown error'}", 422
+
+    index = component_path[-1]
+    return {
+        "widget_id":      widget_id,
+        "action":         action,
+        "component_path": component_path,
+        "index":          index,
+    }, None, 200
+
+
+def _mutate_list_entry(config, component_path: list, action: str):
+    """Clone or remove the list entry at ``component_path``.
+
+    Returns ``(ok, error_message)``. Requires the final path step to be an
+    int indexing a list — that is the card slot being mutated.
+    """
+    last = component_path[-1]
+    if not isinstance(last, int):
+        return False, "Card path must end at a list index (cannot mutate a singleton child)."
+
+    parent = _get_at_path(config, component_path[:-1])
+    # Root-level list configs use an empty parent path.
+    if component_path[:-1] == []:
+        parent = config
+    if not isinstance(parent, list):
+        return False, "Card parent is not a list; refusing to mutate."
+    if last < 0 or last >= len(parent):
+        return False, "Card index is out of range (refresh and retry)."
+
+    if action == "duplicate":
+        parent.insert(last + 1, copy.deepcopy(parent[last]))
+    else:  # discard
+        parent.pop(last)
+    return True, None
 
 
 def bulk_create_screens(names, tenant_id, cookies,

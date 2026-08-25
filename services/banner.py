@@ -6,6 +6,7 @@ error string + status). No Flask, no request objects.
 
 import re
 from io import BytesIO
+from urllib.parse import urlparse
 
 import requests
 from PIL import Image, ImageDraw, ImageFont
@@ -25,6 +26,7 @@ from config import (
     BANNER_LOGO_RECT,
     BANNER_OUTPUT_SIZE,
     BANNER_PATHS,
+    PROXY_IMAGE_HOSTS,
     PROXY_IMAGE_MAX_BYTES,
 )
 from clients.dexscreener import fetch_dexscreener_token_info
@@ -45,21 +47,56 @@ def _load_banner_headline_font(size: int):
     return ImageFont.load_default()
 
 
+def _validate_logo_url(logo_url: str):
+    """Return ``None`` when ``logo_url`` is an allowlisted http(s) image URL.
+
+    Otherwise returns an ``(error, status)`` tuple ready for the caller.
+    Same SSRF rules as ``/api/proxy-image``.
+    """
+    try:
+        parsed = urlparse(logo_url)
+    except ValueError:
+        return "invalid logo_url", 400
+    if parsed.scheme not in ("http", "https"):
+        return "logo_url must be http(s)", 400
+    if (parsed.hostname or "").lower() not in PROXY_IMAGE_HOSTS:
+        return "logo_url host not in allowlist", 403
+    return None
+
+
 def render_banner_png(theme: str, address: str, symbol_override: str = "",
-                     name_override: str = "", copy_override: str = ""):
+                     name_override: str = "", copy_override: str = "",
+                     logo_url: str = ""):
     """Composite the banner and return ``(png_bytes, error, http_status)``.
 
     Exactly one of ``png_bytes`` / ``error`` is populated. The route layer
     wraps the bytes (or error) in a Flask Response.
+
+    ``logo_url`` (optional) skips the server-side DEX Screener metadata
+    lookup — useful when the browser already resolved the logo but this
+    host cannot reach ``api.dexscreener.com`` (corp proxy / timeouts).
     """
     if theme not in BANNER_PATHS:
         return None, "theme must be 'light' or 'dark'", 400
     if not address:
         return None, "address required", 400
 
-    logo_url, ds_symbol, ds_name = fetch_dexscreener_token_info(address)
-    if not logo_url:
-        return None, "no DEX Screener logo found for this token", 404
+    ds_symbol = ds_name = None
+    logo_url = (logo_url or "").strip()
+
+    if logo_url:
+        bad = _validate_logo_url(logo_url)
+        if bad:
+            return None, bad[0], bad[1]
+    else:
+        # Prefer an explicit browser-supplied logo; only hit DEX Screener
+        # server-side when the caller didn't pass one. Network failures
+        # used to collapse into a 404 ("no logo"), which hid timeouts.
+        logo_url, ds_symbol, ds_name, ds_err = fetch_dexscreener_token_info(address)
+        if ds_err:
+            return None, ds_err, 502
+        if not logo_url:
+            return None, "no DEX Screener logo found for this token", 404
 
     try:
         logo_resp = requests.get(logo_url, timeout=10, verify=False, stream=True)
