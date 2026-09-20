@@ -1,0 +1,947 @@
+/* ==========================================================================
+   Panel-specific styles.
+
+   Everything a panel renders sits on the same glass card as the rest of the
+   app, so the gradient backdrop reads through consistently instead of some
+   surfaces floating and others sitting flat.
+   ========================================================================== */
+
+/* ── Token Lookup ────────────────────────────────────────────────────────── */
+
+.results-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+}
+
+.token-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--ring-inset);
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.token-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+
+.token-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.token-avatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+
+.token-avatar.has-image {
+  cursor: pointer;
+  background: var(--background);
+}
+
+.token-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.token-avatar img.loaded {
+  opacity: 1;
+}
+
+/* Shared click-to-copy affordance for the logo and the banner tiles: a
+   centred glyph that fades in on hover and flashes state on completion. */
+.avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--background) 65%, transparent);
+  color: var(--foreground);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.token-avatar:hover .avatar-overlay,
+.token-banner:hover .avatar-overlay,
+.token-avatar:focus-visible .avatar-overlay,
+.token-banner:focus-visible .avatar-overlay,
+.copied .avatar-overlay,
+.copy-error .avatar-overlay {
+  opacity: 1;
+}
+
+.copy-error .avatar-overlay {
+  color: var(--destructive);
+}
+
+.token-name {
+  font-family: var(--font-heading);
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-tight);
+}
+
+.token-symbol {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.token-card-header .badge {
+  margin-left: auto;
+}
+
+.token-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem 1rem;
+  padding: 1rem;
+}
+
+.field-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.field-entry--full {
+  grid-column: 1 / -1;
+}
+
+.field-key {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.field-val {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  font-size: var(--t-xs);
+}
+
+.field-val > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The deeplink is projected through a pseudo-element and made unselectable, so
+   the only way to take it is the copy button — a half-selected deeplink is
+   worse than none. */
+.deeplink-val {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.deeplink-val::before {
+  content: attr(data-deeplink);
+}
+
+/* ── Banners ─────────────────────────────────────────────────────────────── */
+
+.banner-generate {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 1rem 1rem;
+}
+
+.banner-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.banner-copy-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 2.25rem;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--input) 30%, transparent);
+  color: var(--foreground);
+  font-size: var(--t-xs);
+}
+
+.banner-copy-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.banner-copy-count.over {
+  color: var(--destructive);
+}
+
+.token-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0 1rem 1rem;
+}
+
+.token-banner {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  cursor: pointer;
+}
+
+.token-banner img {
+  width: 100%;
+  height: auto;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.token-banner img.loaded {
+  opacity: 1;
+}
+
+.banner-download {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  opacity: 0;
+  backdrop-filter: blur(var(--blur-sm));
+  -webkit-backdrop-filter: blur(var(--blur-sm));
+  transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.token-banner:hover .banner-download,
+.banner-download:focus-visible {
+  opacity: 1;
+}
+
+.banner-download:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.banner-download.downloaded {
+  opacity: 1;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+
+/* ── Bulk ────────────────────────────────────────────────────────────────── */
+
+.bulk-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--glass);
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* ── Create results ──────────────────────────────────────────────────────── */
+
+.create-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--t-xs);
+}
+
+.cr-name {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  overflow-wrap: anywhere;
+}
+
+.cr-id {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.cr-err {
+  color: var(--destructive);
+  overflow-wrap: anywhere;
+}
+
+.import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.import-row .input {
+  flex: 1 1 18rem;
+}
+
+/* The row-number column stays narrow so the six data columns get the width. */
+.widget-input-table .aw-idx {
+  width: 2rem;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  text-align: right;
+}
+
+.widget-input-table td {
+  padding: 0.3rem 0.35rem;
+}
+
+.widget-input-table td:first-child {
+  padding-left: 0.625rem;
+}
+
+.widget-input-table .input--boxed {
+  min-width: 8rem;
+}
+
+/* ── Image upload ────────────────────────────────────────────────────────── */
+
+.img-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.85rem;
+}
+
+.img-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 8rem;
+  padding: 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--input) 18%, transparent);
+  text-align: center;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.drop-zone:hover,
+.drop-zone.is-drag {
+  border-color: color-mix(in srgb, var(--foreground) 35%, transparent);
+  background: color-mix(in srgb, var(--input) 35%, transparent);
+}
+
+.drop-zone input[type="file"] {
+  display: none;
+}
+
+.drop-zone .micro {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  opacity: 0.7;
+}
+
+.drop-zone.has-file {
+  cursor: default;
+  border-style: solid;
+}
+
+.img-thumb {
+  max-width: 100%;
+  max-height: 6rem;
+  border-radius: var(--radius-md);
+  /* Checkerboard so a transparent PNG's alpha is visible rather than reading
+     as a solid block against the card. */
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #d4d4d4 25%, transparent 25%, transparent 75%, #d4d4d4 75%),
+    linear-gradient(45deg, #d4d4d4 25%, transparent 25%, transparent 75%, #d4d4d4 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 6px 6px;
+}
+
+.img-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.img-filename {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.img-size {
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.img-result-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.35rem 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.img-result-row.is-error {
+  border-color: color-mix(in srgb, var(--destructive) 40%, transparent);
+}
+
+.res-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.res-theme .micro {
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.res-caption {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.res-link-line {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.res-url {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  overflow-wrap: anywhere;
+}
+
+.res-url a:hover {
+  text-decoration: underline;
+}
+
+.res-open {
+  flex: none;
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.res-open:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+/* ── Widget browsers ─────────────────────────────────────────────────────── */
+
+.browser {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.browser__list {
+  position: sticky;
+  top: calc(var(--header-h) + var(--section-y));
+  max-height: calc(100vh - var(--header-h) - 2 * var(--section-y));
+  overflow-y: auto;
+  gap: 0.35rem;
+  padding: 0.75rem;
+}
+
+.browser__detail {
+  min-width: 0;
+}
+
+.screen-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.screen-row:hover {
+  background: var(--hover);
+}
+
+.screen-row[aria-selected="true"] {
+  background: var(--secondary);
+}
+
+.screen-row__label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+}
+
+/* "copy id" only appears on hover, because selecting a row also copies its id
+   and the hint would otherwise be permanent noise. */
+.screen-row__hint {
+  flex: none;
+  font-size: var(--t-2xs);
+  font-weight: 400;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.screen-row:hover .screen-row__hint,
+.screen-row:focus-visible .screen-row__hint {
+  opacity: 1;
+}
+
+.screen-row__id {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.slot:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.slot__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.slot__name {
+  font-family: var(--font-heading);
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-tight);
+}
+
+.slot__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.widget {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--background) 30%, transparent);
+}
+
+.widget__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.widget__name {
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+}
+
+.kv {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* ── Widget editing ─────────────────────────────────────────────────────── */
+
+.edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.edit__head {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.edit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.edit-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.edit-card__title {
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+}
+
+.edit-card__hint {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  opacity: 0.7;
+}
+
+.edit-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: auto;
+}
+
+.edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.edit-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.edit-row__current {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edit-input {
+  width: 100%;
+  height: 1.875rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--input) 30%, transparent);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+}
+
+.edit-dims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.edit-dim {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.edit-dim__label {
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.edit-dim__input {
+  width: 5rem;
+}
+
+.edit__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--primary) 8%, var(--glass));
+  box-shadow: inset 0 0 0 1px var(--ring-inset);
+}
+
+.edit__actions .btn {
+  height: 2.25rem;
+  padding: 0 1rem;
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold, 600);
+}
+
+/* ── Image preview dialog ────────────────────────────────────────────────── */
+
+.preview-meta {
+  margin-top: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+}
+
+.preview-section {
+  margin-top: 1.25rem;
+}
+
+.preview-section__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.preview-section__head .count {
+  margin-left: auto;
+}
+
+.preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.85rem;
+  padding-top: 0.85rem;
+}
+
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.preview-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.625rem;
+}
+
+/* These two panes are content previews, so they keep their literal light and
+   dark grounds regardless of the app theme — that is the whole point of
+   looking at them side by side. */
+.preview-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.preview-pane--light {
+  background: #fff;
+}
+
+.preview-pane--dark {
+  background: #000;
+}
+
+.preview-pane--light,
+.preview-pane--light .preview-url code {
+  color: #171717;
+}
+
+.preview-pane--dark,
+.preview-pane--dark .preview-url code {
+  color: #fafafa;
+}
+
+.preview-pane__tag {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  opacity: 0.6;
+}
+
+.preview-imgwrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 5rem;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.preview-imgwrap img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Broken assets are common mid-authoring, so mark the frame rather than
+   leaving a silent blank box. */
+.preview-imgwrap.err {
+  border: 1px dashed var(--destructive);
+}
+
+.preview-imgwrap.err::after {
+  content: "failed to load";
+  font-size: var(--t-2xs);
+  color: var(--destructive);
+}
+
+.preview-url {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.preview-url code {
+  min-width: 0;
+  font-size: var(--t-2xs);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+
+@media (max-width: 64rem) {
+  .browser {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 44rem) {
+  /* Stack the browser: a 12rem list beside a detail pane is unusable at phone
+     widths, and the list is short enough to scroll past. */
+  .browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .browser__list {
+    position: static;
+    max-height: 15rem;
+  }
+
+  .token-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .bulk-actions {
+    margin-left: 0;
+  }
+}

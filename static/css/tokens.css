@@ -1,0 +1,339 @@
+/* ==========================================================================
+   Design tokens — Pryzm.
+
+   Values are lifted from pryzm.design's own stylesheet rather than eyeballed.
+   Pryzm is Tailwind v4 + shadcn/ui, so the palette follows the shadcn token
+   contract verbatim: background/foreground, card, popover, primary, secondary,
+   muted, accent, destructive, border, input, ring.
+
+   Dark is the base here because dark is what Pryzm ships. Light lives in
+   [data-ui="light"] as the opt-out.
+   ========================================================================== */
+
+:root {
+  --background: #000;
+  --foreground: #fafafa;
+
+  --card: #141414;
+  --card-foreground: #fafafa;
+
+  --popover: #171717;
+  --popover-foreground: #fafafa;
+
+  /* Primary is inverted on dark: a light fill with dark text. */
+  --primary: #e5e5e5;
+  --primary-foreground: #171717;
+
+  --secondary: #262626;
+  --secondary-foreground: #fafafa;
+
+  --muted: #262626;
+  --muted-foreground: rgba(255, 255, 255, 0.6);
+
+  --accent: #262626;
+  --accent-foreground: #fafafa;
+
+  --destructive: #ff6568;
+  /* Dark ink on the light red, not white. The reference's dark destructive is
+     a pale red tuned for text and borders; filling a button with it and
+     setting white on top lands at 2.7:1, well under AA. Dark ink on the same
+     fill reads at 6.2:1 and matches how --primary is already inverted here. */
+  --destructive-foreground: #171717;
+
+  /* Lifted toward the light end of green so it clears AA as text on the dark
+     glass, not just as a dot. */
+  --success: #4ade80;
+
+  --border: rgba(255, 255, 255, 0.11);
+  --input: rgba(255, 255, 255, 0.15);
+  --ring: #a1a1a1;
+
+  /* The inset hairline Pryzm puts on every card: ring-1 ring-white/10 inset. */
+  --ring-inset: rgba(255, 255, 255, 0.1);
+  --overlay: rgba(0, 0, 0, 0.7);
+
+  /* Translucent card fill. Because the gradient backdrop runs behind every
+     surface, cards are glass rather than the flat #141414 Pryzm can afford on
+     a static page. */
+  --glass: rgba(20, 20, 20, 0.72);
+  --glass-strong: rgba(10, 10, 10, 0.85);
+  --hover: rgba(255, 255, 255, 0.05);
+
+  /* ── Typography ───────────────────────────────────────────────────────── */
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Helvetica, Arial, sans-serif;
+  --font-heading: "Poppins", var(--font-sans);
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", monospace;
+
+  /* Tailwind's scale, since that is what the reference is built on. */
+  --t-2xs: 0.625rem;  /* 10px — badges */
+  --t-xs: 0.75rem;    /* 12px — buttons, table cells, helper text */
+  --t-sm: 0.875rem;   /* 14px — body */
+  --t-base: 1rem;
+  --t-lg: 1.125rem;
+  --t-xl: 1.25rem;
+  --t-2xl: 1.5rem;
+  --t-3xl: 1.875rem;
+  --t-4xl: 2.25rem;
+  --t-5xl: 3rem;
+
+  --track-heading: -0.02em;
+  --track-tight: -0.01em;
+  --track-wide: 0.05em;
+
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* ── Radius ───────────────────────────────────────────────────────────── */
+
+  --radius: 0.625rem;
+  --radius-sm: calc(var(--radius) * 0.6);   /* 0.375rem */
+  --radius-md: calc(var(--radius) * 0.8);   /* 0.5rem   — buttons, inputs */
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);   /* 0.875rem */
+  --radius-2xl: 1rem;                       /* cards */
+  --radius-full: 9999px;                    /* pills */
+
+  /* ── Blur ─────────────────────────────────────────────────────────────── */
+
+  --blur-xs: 4px;
+  --blur-sm: 8px;
+  --blur-md: 12px;
+  --blur-lg: 24px;
+
+  /* ── Motion ───────────────────────────────────────────────────────────── */
+
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --dur-fast: 0.15s;
+  --dur: 0.25s;
+  --dur-slow: 0.5s;
+  --dur-reveal: 0.7s;
+
+  /* ── Elevation ────────────────────────────────────────────────────────── */
+
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px -1px rgba(0, 0, 0, 0.4);
+  --shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.7);
+
+  /* ── Layout ───────────────────────────────────────────────────────────── */
+
+  --header-h: 3.5rem;
+  --blur-zone: 7rem;      /* Pryzm's h-28 progressive-blur band. */
+  --sidebar-w: 15rem;
+  --content-max: 72rem;   /* max-w-6xl */
+  --pad-x: 1rem;          /* px-4 */
+  --gap: 1rem;
+  --section-y: 2rem;
+}
+
+/* Light is a straight inversion of the same contract — the values are Pryzm's
+   own light theme, not an approximation. */
+[data-ui="light"] {
+  --background: #fff;
+  --foreground: #0a0a0a;
+
+  --card: #fff;
+  --card-foreground: #0a0a0a;
+
+  --popover: #fff;
+  --popover-foreground: #0a0a0a;
+
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+
+  --muted: #e4e4e4;
+  --muted-foreground: #737373;
+
+  --accent: #f5f5f5;
+  --accent-foreground: #171717;
+
+  --destructive: #e40014;
+  --destructive-foreground: #fafafa;
+
+  /* Darkened for the light theme — the dark-mode mint is invisible on white. */
+  --success: #15803d;
+
+  --border: #e5e5e5;
+  --input: #e5e5e5;
+  --ring: #a1a1a1;
+
+  --ring-inset: rgba(0, 0, 0, 0.05);
+  --overlay: rgba(0, 0, 0, 0.4);
+
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.92);
+  --hover: rgba(0, 0, 0, 0.04);
+
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.12);
+  --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 40rem) {
+  :root {
+    --blur-zone: 8rem;    /* sm:h-32 */
+    --pad-x: 1.5rem;      /* sm:px-6 */
+    --section-y: 3rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --sidebar-w: 16rem;
+  }
+}
+
+/* ── Reset ───────────────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--t-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-heading);
+  line-height: 1.15;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
+hr {
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+::selection {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+::placeholder {
+  color: var(--muted-foreground);
+}
+
+/* Pryzm's focus treatment: a soft ring at 30% rather than a hard outline. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 30%, transparent);
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────────── */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--input) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--input);
+  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+  background-clip: content-box;
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────────── */
+
+/* Transitions and decorative animation go away, but anything marked as
+   load-bearing motion — the button spinner — keeps turning, because a frozen
+   spinner reads as a hung request. */
+@media (prefers-reduced-motion: reduce) {
+  *:not([data-motion="keep"]),
+  *:not([data-motion="keep"])::before,
+  *:not([data-motion="keep"])::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+}

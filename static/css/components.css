@@ -1,0 +1,848 @@
+/* ==========================================================================
+   Shared components.
+
+   Shapes and sizes follow the reference's shadcn variants directly: buttons
+   are h-8 / rounded-md / text-xs with a 1px press translate, inputs are
+   rounded-md over a 30%-opacity input fill, surfaces are rounded-2xl glass
+   with a 1px inset ring.
+   ========================================================================== */
+
+/* ── Surfaces ────────────────────────────────────────────────────────────── */
+
+/* Translucent but not blurred, and deliberately so. Content surfaces repeat
+   many times per page, and each backdrop-filter is its own compositing layer
+   with a backdrop readback per frame — measured at ~14% of scroll cost for
+   these alone. What sits behind them is a very low-frequency gradient, so
+   blurring it changes almost nothing visually while costing real frames. The
+   blur is kept only on chrome that genuinely overlays moving content: the
+   header band, the sidebar, dialogs, and toasts. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--ring-inset);
+}
+
+.card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  flex: none;
+  height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  background-clip: padding-box;
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+
+.btn svg {
+  flex: none;
+}
+
+.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 80%, transparent);
+}
+
+/* The reference's press feedback: the button drops exactly one pixel. */
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--secondary);
+}
+
+.btn--outline {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--input) 30%, transparent);
+  color: var(--foreground);
+}
+
+.btn--outline:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--input) 55%, transparent);
+}
+
+.btn--danger {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--destructive) 82%, transparent);
+}
+
+.btn--sm {
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  font-size: var(--t-2xs);
+}
+
+/* A label wrapping a hidden file input, so it reads and behaves as a button
+   while keeping the native picker. */
+.btn--file {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.btn--file input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* One loading contract, driven by ui.js setLoading(): a spinner appears and
+   the label is swapped by the caller. */
+.btn[data-loading]::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.1rem;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Inline text button for row-level actions inside tables and cards. */
+.btn-text {
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted-foreground);
+  text-underline-offset: 3px;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.btn-text:hover:not(:disabled) {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.btn-text--danger:hover:not(:disabled) {
+  color: var(--destructive);
+}
+
+.btn-text:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ── Icon button ─────────────────────────────────────────────────────────── */
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  color: var(--muted-foreground);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.icon-btn:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+/* Only one of the two glyphs shows, whichever the current theme is not. */
+.icon-sun { display: none; }
+.icon-moon { display: block; }
+
+[data-ui="light"] .icon-sun { display: block; }
+[data-ui="light"] .icon-moon { display: none; }
+
+/* ── Pills ───────────────────────────────────────────────────────────────── */
+
+/* No backdrop-filter here even though the reference's pills carry one: these
+   live in the masthead, which paints above the progressive-blur band, so their
+   backdrop is already blurred. A second pass would cost a layer to re-blur an
+   image that is flat by then. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  height: 1.5rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  color: var(--muted-foreground);
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+.pill--quiet {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+.pill--btn {
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.pill--btn:hover {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 25%, transparent);
+}
+
+.pill__dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  flex: none;
+}
+
+/* Cookie states. The dot carries the colour and the adjacent label carries the
+   meaning in words, so the state never depends on hue alone. */
+#cookieState[data-state="set"] .pill__dot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
+}
+
+#cookieState[data-state="set"] {
+  color: var(--foreground);
+}
+
+#cookieState[data-state="invalid"] .pill__dot,
+#cookieState[data-state="invalid"] {
+  color: var(--destructive);
+  background-color: color-mix(in srgb, var(--destructive) 12%, transparent);
+}
+
+#cookieState[data-state="invalid"] .pill__dot {
+  background: var(--destructive);
+}
+
+/* ── Chips and badges ────────────────────────────────────────────────────── */
+
+.chip,
+.badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 1.125rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+
+.badge--off {
+  background: var(--muted);
+}
+
+.badge--on {
+  border-color: color-mix(in srgb, var(--foreground) 28%, transparent);
+  color: var(--foreground);
+}
+
+.badge--solid {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.badge--err {
+  border-color: color-mix(in srgb, var(--destructive) 45%, transparent);
+  background: color-mix(in srgb, var(--destructive) 14%, transparent);
+  color: var(--destructive);
+}
+
+/* ── Counts and statuses ─────────────────────────────────────────────────── */
+
+.count {
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.count--strong {
+  color: var(--foreground);
+  font-weight: var(--weight-medium);
+}
+
+.status {
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status--ok { color: var(--foreground); }
+.status--warn { color: var(--muted-foreground); }
+.status--err { color: var(--destructive); }
+
+.hint {
+  padding: 0.5rem 0;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+}
+
+.missing {
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.dim {
+  color: var(--muted-foreground);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  word-break: break-all;
+}
+
+.ok { color: var(--foreground); font-size: var(--t-xs); }
+.fail { color: var(--destructive); font-size: var(--t-xs); }
+
+kbd {
+  display: inline-block;
+  min-width: 1.1rem;
+  padding: 0 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font-size: var(--t-2xs);
+  line-height: 1.1rem;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+/* ── Empty state ─────────────────────────────────────────────────────────── */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 2.25rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-xl);
+  text-align: center;
+}
+
+.empty__label {
+  font-family: var(--font-heading);
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-tight);
+}
+
+.empty__text {
+  max-width: 30rem;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+}
+
+/* ── Fields ──────────────────────────────────────────────────────────────── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field > label {
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+}
+
+.field__opt {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.85rem;
+}
+
+.field input[type="text"],
+.field input[type="number"],
+.field input[type="url"],
+.field input[type="search"],
+.field textarea,
+.field select,
+.input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--input) 30%, transparent);
+  color: var(--foreground);
+  font-size: var(--t-sm);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.field input,
+.field select,
+.input {
+  height: 2.25rem;
+}
+
+.field textarea {
+  height: auto;
+  min-height: 4rem;
+  padding: 0.5rem 0.625rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.field input:hover,
+.field textarea:hover,
+.field select:hover,
+.input:hover {
+  background: color-mix(in srgb, var(--input) 45%, transparent);
+}
+
+.field select {
+  appearance: none;
+  padding-right: 1.75rem;
+  cursor: pointer;
+  /* Chevron drawn as a background so the control keeps one consistent look
+     across platforms. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.6'%3E%3Cpath d='M4 6.5L8 10.5l4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+}
+
+.field select option {
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--destructive) !important;
+}
+
+.field__hint {
+  font-size: var(--t-2xs);
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.field__hint code {
+  font-size: 0.95em;
+  color: var(--foreground);
+}
+
+.field__hint--ok { color: var(--foreground); }
+.field__hint--bad { color: var(--destructive); }
+
+/* Boxed variant for dense table cells, where the cell edge already provides
+   most of the separation. */
+.input--boxed {
+  height: 1.875rem;
+  padding: 0.2rem 0.45rem;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  border-radius: var(--radius-sm);
+}
+
+.input--search {
+  max-width: 22rem;
+}
+
+/* ── Copy button ─────────────────────────────────────────────────────────── */
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.copy-btn:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.copy-btn[data-copied] {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+
+/* Always scrolls rather than clipping: the bulk table is seven columns wide
+   and used to have its State column cut off at narrow widths. */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+
+.table {
+  width: 100%;
+  font-size: var(--t-xs);
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid var(--border);
+  /* Near-opaque instead of blurred: rows scroll under this, and 85% alpha is
+     already enough to stop them showing through the header text. */
+  background: var(--glass-strong);
+  text-align: left;
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 0.4rem 0.625rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody tr {
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.table tbody tr:hover {
+  background: var(--hover);
+}
+
+.table tbody tr[data-error="true"] {
+  background: color-mix(in srgb, var(--destructive) 8%, transparent);
+}
+
+.cell-num {
+  width: 2.5rem;
+  font-family: var(--font-mono);
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.cell-mono {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+}
+
+/* Secondary line inside a cell that already carries a primary value. */
+.cell-sub {
+  color: var(--muted-foreground);
+}
+
+/* Value plus its copy button, kept on one line. */
+.cell-flex {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* ── Fold ────────────────────────────────────────────────────────────────── */
+
+.fold {
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+.fold > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted-foreground);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary:hover {
+  color: var(--foreground);
+}
+
+.fold__hint {
+  font-size: var(--t-2xs);
+  opacity: 0.7;
+}
+
+.fold[open] .fold__hint {
+  visibility: hidden;
+}
+
+.fold__tools {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.4rem;
+}
+
+.json {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--background) 55%, transparent);
+  font-size: var(--t-2xs);
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 2;
+}
+
+/* ── Toasts ──────────────────────────────────────────────────────────────── */
+
+.toasts {
+  position: fixed;
+  right: var(--pad-x);
+  bottom: var(--pad-x);
+  z-index: 120;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.5rem;
+  width: min(24rem, calc(100vw - 2 * var(--pad-x)));
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--glass-strong);
+  backdrop-filter: blur(var(--blur-lg));
+  -webkit-backdrop-filter: blur(var(--blur-lg));
+  box-shadow: inset 0 0 0 1px var(--ring-inset), var(--shadow-lg);
+  pointer-events: auto;
+  animation: toast-in var(--dur) var(--ease-out);
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(0.75rem) scale(0.98); }
+}
+
+.toast[data-leaving] {
+  opacity: 0;
+  transform: translateY(0.5rem);
+  transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
+}
+
+.toast--error {
+  border-color: color-mix(in srgb, var(--destructive) 40%, transparent);
+}
+
+.toast__kind {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.toast--error .toast__kind {
+  color: var(--destructive);
+}
+
+.toast__body {
+  margin-top: 0.15rem;
+  font-size: var(--t-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.toast__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-left: auto;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.toast__close:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+/* ── Dialog ──────────────────────────────────────────────────────────────── */
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(1rem, 6vh) 1rem 1rem;
+  overflow-y: auto;
+  background: var(--overlay);
+  backdrop-filter: blur(var(--blur-xs));
+  -webkit-backdrop-filter: blur(var(--blur-xs));
+}
+
+.dialog[data-open="true"] {
+  display: flex;
+  animation: fade-in var(--dur-fast) var(--ease-out);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+.dialog__card {
+  width: 100%;
+  max-width: 30rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: inset 0 0 0 1px var(--ring-inset), var(--shadow-lg);
+  animation: dialog-in var(--dur) var(--ease-out);
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(-0.75rem) scale(0.98); }
+}
+
+.dialog__card--wide {
+  max-width: 62rem;
+}
+
+.dialog__kind {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.dialog__title {
+  margin-top: 0.3rem;
+  font-size: var(--t-xl);
+}
+
+.dialog__body {
+  margin-top: 0.5rem;
+  font-size: var(--t-sm);
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+
+.dialog__body strong {
+  color: var(--foreground);
+  font-weight: var(--weight-medium);
+}
+
+.dialog__field {
+  margin-top: 1rem;
+}
+
+.dialog__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+
+/* The spinner is the one animation that must survive: a frozen spinner reads
+   as a hung request rather than as a respected preference. */
+@media (prefers-reduced-motion: reduce) {
+  .btn[data-loading]::before {
+    animation-duration: 0.7s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

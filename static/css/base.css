@@ -1,0 +1,588 @@
+/* ==========================================================================
+   Base layout — masthead, progressive blur, sidebar, panels, overview grid.
+   ========================================================================== */
+
+/* ── Utilities ───────────────────────────────────────────────────────────── */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.skip {
+  position: fixed;
+  top: 0.5rem;
+  left: 50%;
+  z-index: 200;
+  padding: 0.5rem 1rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: var(--radius-md);
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+  transform: translate(-50%, -200%);
+  transition: transform var(--dur) var(--ease);
+}
+
+.skip:focus-visible {
+  transform: translate(-50%, 0);
+}
+
+/* ── Reveal ──────────────────────────────────────────────────────────────── */
+
+/* The reference's section entrance. reveal.js flips the attribute; the element
+   is invisible only while it is genuinely pending, so a JS failure leaves
+   content visible rather than blank.
+
+   Driven by an animation rather than a transition on purpose. Several reveal
+   targets (.tool-card, .token-card) declare their own `transition` for the
+   hover lift, which would override a reveal transition on the same element —
+   and a staggered inline transition-delay would then leak into that hover,
+   delaying it by up to half a second. An animation shares no cascade slot
+   with `transition`, so the two are independent. */
+[data-reveal="pending"] {
+  opacity: 0;
+}
+
+/* `backwards` holds the from-state through the stagger delay but, unlike
+   `forwards`, does not pin transform afterwards — so hover still works once
+   the card has settled. */
+[data-reveal="in"] {
+  animation: reveal-in var(--dur-reveal) var(--ease-out) backwards;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* ── Masthead ────────────────────────────────────────────────────────────── */
+
+.masthead {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 50;
+  pointer-events: none;
+}
+
+/* Three stacked blur layers, each masked with a shorter falloff than the last,
+   so the blur fades out down the page rather than ending on a hard seam. This
+   is the reference's signature treatment and the reason the header reads as
+   glass over a moving gradient.
+
+   Layered at 40, between the shell's scrolling content (auto) and the sticky
+   sidebar (45). A backdrop-filter only blurs what is painted beneath it, so
+   the main column softens on scroll while the sidebar — which never scrolls
+   and would otherwise sit permanently washed out — stays sharp. */
+.pblur {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--blur-zone);
+  z-index: 40;
+  pointer-events: none;
+}
+
+/* Each layer is only as tall as its own mask reaches, since area below the
+   transparent stop is blurred and then thrown away. The stop percentages are
+   rescaled to the shorter box so the falloff is pixel-identical to the
+   reference's 50% / 30-80% / 15-60% ramps over the full band. */
+.pblur__layer {
+  position: absolute;
+  inset: 0 0 auto 0;
+}
+
+.pblur__layer--1 {
+  height: 100%;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 50%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 50%, transparent 100%);
+}
+
+.pblur__layer--2 {
+  height: 80%;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 37.5%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 37.5%, transparent 100%);
+}
+
+.pblur__layer--3 {
+  height: 60%;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 100%);
+}
+
+/* A matching darkening pass, so text in the bar keeps its contrast when a
+   bright part of the gradient drifts underneath it. */
+.pblur__tint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 80%, transparent) 0%,
+    color-mix(in srgb, var(--background) 40%, transparent) 45%,
+    transparent 100%
+  );
+}
+
+.masthead__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: var(--header-h);
+  padding: 0 var(--pad-x);
+  pointer-events: auto;
+}
+
+.wordmark {
+  font-family: var(--font-heading);
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-heading);
+  white-space: nowrap;
+}
+
+.wordmark span {
+  color: var(--muted-foreground);
+  margin-left: 0.3em;
+}
+
+/* Scoped to .masthead so it outranks .icon-btn's own display, which is
+   declared later in components.css at equal specificity. */
+.masthead .masthead__burger {
+  display: none;
+}
+
+/* ── Shell ───────────────────────────────────────────────────────────────── */
+
+/* Deliberately no z-index: an explicit one would make this a stacking context
+   and trap the sidebar below .pblur. */
+.shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  align-items: start;
+  /* Clears the fixed header here rather than on .main, so the sidebar's
+     natural position already matches its sticky offset and it neither jumps
+     on first scroll nor starts up behind the bar. */
+  padding-top: var(--header-h);
+}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+
+.sidebar {
+  position: sticky;
+  z-index: 45;
+  top: var(--header-h);
+  height: calc(100vh - var(--header-h));
+  padding: 1rem 0.75rem 1rem var(--pad-x);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sidebar__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--glass);
+  backdrop-filter: blur(var(--blur-md));
+  -webkit-backdrop-filter: blur(var(--blur-md));
+  box-shadow: inset 0 0 0 1px var(--ring-inset);
+}
+
+.sidebar__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sidebar__label,
+.card__label {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.sidebar__label {
+  padding: 0 0.5rem 0.25rem;
+}
+
+.sidebar__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+/* ── Nav ─────────────────────────────────────────────────────────────────── */
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nav__item {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--radius-md);
+  font-size: var(--t-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted-foreground);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.nav__num {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  opacity: 0.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav__item:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.nav__item[aria-current="page"] {
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.nav__item[aria-current="page"] .nav__num {
+  opacity: 1;
+}
+
+/* ── History ─────────────────────────────────────────────────────────────── */
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.history__item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.history__item:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.history__name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.history__name > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history__sub {
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  opacity: 0.6;
+}
+
+.history__time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xs);
+  opacity: 0.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.history__empty {
+  padding: 0.35rem 0.5rem;
+  font-size: var(--t-xs);
+  color: var(--muted-foreground);
+  opacity: 0.7;
+}
+
+/* ── Main ────────────────────────────────────────────────────────────────── */
+
+.main {
+  min-width: 0;
+}
+
+.main:focus {
+  outline: none;
+}
+
+.main__inner {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--section-y) var(--pad-x) 6rem;
+}
+
+/* ── Panels ──────────────────────────────────────────────────────────────── */
+
+.panel {
+  display: none;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.panel.is-active {
+  display: flex;
+}
+
+.panel__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-bottom: 0.5rem;
+}
+
+.panel__eyebrow {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.panel__title {
+  font-size: var(--t-3xl);
+}
+
+.panel__desc {
+  max-width: 46rem;
+  font-size: var(--t-sm);
+  color: var(--muted-foreground);
+}
+
+.panel__desc code {
+  font-size: 0.9em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+/* ── Hero ────────────────────────────────────────────────────────────────── */
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 2rem 0 1.5rem;
+}
+
+.hero__title {
+  max-width: 34rem;
+  font-size: var(--t-4xl);
+  line-height: 1.05;
+}
+
+.hero__lede {
+  max-width: 34rem;
+  font-size: var(--t-base);
+  color: var(--muted-foreground);
+}
+
+/* ── Overview grid ───────────────────────────────────────────────────────── */
+
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+}
+
+/* Mirrors the reference's gallery card: rounded-2xl, bordered, with a lift on
+   hover and a gradient plate on top. */
+.tool-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--ring-inset);
+  transition: transform var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.tool-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--ring-inset), var(--shadow);
+}
+
+.tool-card__thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+/* Eight looks, so the grid reads as a set of distinct objects rather than
+   eight identical rows. Drawn from the reference's own palette. */
+.tool-card__thumb[data-thumb="1"] { background: linear-gradient(135deg, #1447e6, #7c3aed); }
+.tool-card__thumb[data-thumb="2"] { background: linear-gradient(135deg, #00a5ef, #0069a4); }
+.tool-card__thumb[data-thumb="3"] { background: linear-gradient(135deg, #7c3aed, #db2777); }
+.tool-card__thumb[data-thumb="4"] { background: linear-gradient(135deg, #0f766e, #77d4ff); }
+.tool-card__thumb[data-thumb="5"] { background: linear-gradient(135deg, #f97316, #db2777); }
+.tool-card__thumb[data-thumb="6"] { background: linear-gradient(135deg, #4338ca, #00a5ef); }
+.tool-card__thumb[data-thumb="7"] { background: linear-gradient(135deg, #525252, #a3a3a3); }
+.tool-card__thumb[data-thumb="8"] { background: linear-gradient(135deg, #065f46, #84cc16); }
+
+/* The same grain that runs behind the app, reused at card scale so the plates
+   match the backdrop rather than looking like flat CSS gradients. */
+.tool-card__thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.12;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+
+.tool-card__num {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 0.625rem;
+  z-index: 1;
+  font-family: var(--font-mono);
+  font-size: var(--t-2xl);
+  font-weight: var(--weight-medium);
+  color: #fff;
+  opacity: 0.85;
+  letter-spacing: var(--track-heading);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.4);
+}
+
+.tool-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem;
+}
+
+.tool-card__title {
+  font-family: var(--font-heading);
+  font-size: var(--t-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-tight);
+}
+
+.tool-card__desc {
+  font-size: var(--t-xs);
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.tool-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+
+@media (max-width: 64rem) {
+  .tool-grid {
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  }
+}
+
+/* Below 44rem the sidebar becomes an overlay drawer, so the panel gets the
+   full width instead of being squeezed beside a nav it rarely needs. */
+@media (max-width: 44rem) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .masthead .masthead__burger {
+    display: inline-flex;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: var(--header-h);
+    left: 0;
+    width: min(18rem, 86vw);
+    z-index: 45;
+    padding: 0.75rem;
+    transform: translateX(-102%);
+    transition: transform var(--dur) var(--ease);
+  }
+
+  .sidebar[data-open="true"] {
+    transform: none;
+  }
+
+  .sidebar__inner {
+    background: var(--glass-strong);
+    box-shadow: inset 0 0 0 1px var(--ring-inset), var(--shadow-lg);
+  }
+
+  .hero {
+    padding-top: 1rem;
+  }
+
+  .hero__title {
+    font-size: var(--t-3xl);
+  }
+
+  .panel__title {
+    font-size: var(--t-2xl);
+  }
+
+  .tool-grid {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  }
+}

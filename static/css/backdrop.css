@@ -1,0 +1,155 @@
+/* ==========================================================================
+   Backdrop — the animated gradient and grain that runs behind the whole app.
+
+   There is exactly one of these, fixed to the viewport, mounted once in
+   index.html and never touched by the router. Panels scroll over it, so
+   switching tools costs nothing to repaint.
+
+   Everything here is deliberately cheap:
+     · Blobs are soft radial-gradients, not blurred rectangles. A radial
+       gradient is already diffuse, so no `filter: blur()` is needed — and
+       animating transform on a filtered element forces the filter to
+       re-render every frame, which is the usual reason these backdrops
+       stutter.
+     · Only `transform` and `opacity` animate, so the whole thing stays on the
+       compositor and never triggers layout or paint.
+     · Grain is one static SVG data-URI. It never animates.
+   ========================================================================== */
+
+:root {
+  --blob-a: #1447e6;  /* Pryzm's own primary blue */
+  --blob-b: #7c3aed;  /* violet, from their preset gallery */
+  --blob-c: #00a5ef;  /* chart-2 cyan */
+  --blob-opacity: 0.3;
+  --grain-opacity: 0.045;
+  --vignette: 0.55;
+}
+
+[data-ui="light"] {
+  --blob-opacity: 0.13;
+  --grain-opacity: 0.03;
+  --vignette: 0.05;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--background);
+  /* Isolate so the grain's blend mode can never reach app content. */
+  isolation: isolate;
+  contain: strict;
+}
+
+/* ── Gradient blobs ─────────────────────────────────────────────────────── */
+
+.backdrop__blob {
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 50%;
+  opacity: var(--blob-opacity);
+  will-change: transform;
+  /* Soft stop at 65% keeps the edge from banding on wide gamut displays. */
+  background: radial-gradient(
+    circle at center,
+    var(--blob) 0%,
+    color-mix(in srgb, var(--blob) 45%, transparent) 35%,
+    transparent 65%
+  );
+}
+
+.backdrop__blob--a {
+  --blob: var(--blob-a);
+  top: -35vmax;
+  left: -20vmax;
+  animation: blob-a 34s var(--ease) infinite alternate;
+}
+
+.backdrop__blob--b {
+  --blob: var(--blob-b);
+  right: -30vmax;
+  bottom: -30vmax;
+  animation: blob-b 44s var(--ease) infinite alternate;
+}
+
+.backdrop__blob--c {
+  --blob: var(--blob-c);
+  top: 20vmax;
+  right: -15vmax;
+  opacity: calc(var(--blob-opacity) * 0.7);
+  animation: blob-c 28s var(--ease) infinite alternate;
+}
+
+@keyframes blob-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to   { transform: translate3d(14vmax, 10vmax, 0) scale(1.18); }
+}
+
+@keyframes blob-b {
+  from { transform: translate3d(0, 0, 0) scale(1.1); }
+  to   { transform: translate3d(-16vmax, -12vmax, 0) scale(0.9); }
+}
+
+@keyframes blob-c {
+  from { transform: translate3d(0, 0, 0) scale(0.95); }
+  to   { transform: translate3d(-10vmax, 16vmax, 0) scale(1.25); }
+}
+
+/* ── Vignette ───────────────────────────────────────────────────────────── */
+
+/* Pulls the edges back toward black so body copy over the gradient keeps its
+   contrast ratio. Mirrors the reference's own bottom-fade treatment. */
+.backdrop__vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 120% 80% at 50% 40%,
+      transparent 0%,
+      color-mix(in srgb, var(--background) calc(var(--vignette) * 100%), transparent) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in srgb, var(--background) 45%, transparent) 55%,
+      var(--background) 100%
+    );
+}
+
+/* ── Grain ──────────────────────────────────────────────────────────────── */
+
+/* fractalNoise at baseFrequency .8 over 3 octaves, desaturated. Inlined as a
+   data-URI so it costs no request and cannot flash in late. */
+.backdrop__grain {
+  position: absolute;
+  inset: 0;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 140px 140px;
+}
+
+/* ── Suspension ─────────────────────────────────────────────────────────── */
+
+/* backdrop.js sets this while the tab is hidden, so a backgrounded dashboard
+   stops burning GPU on an animation nobody is looking at. */
+.backdrop[data-anim="paused"] .backdrop__blob {
+  animation-play-state: paused;
+}
+
+/* Reduced motion keeps the gradient — it is the identity of the UI — and only
+   stops it moving. */
+@media (prefers-reduced-motion: reduce) {
+  .backdrop__blob {
+    animation: none !important;
+    will-change: auto;
+  }
+
+  .backdrop__blob--b {
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+}

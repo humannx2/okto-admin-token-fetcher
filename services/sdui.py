@@ -376,7 +376,43 @@ def _mutate_list_entry(config, component_path: list, action: str):
         parent.insert(last + 1, copy.deepcopy(parent[last]))
     else:  # discard
         parent.pop(last)
+
+    # Top Story (and similar) cards tag analytics with 1-based banner_position.
+    # Keep those in sync with list order after insert/remove so a Duplicate
+    # does not leave two cards claiming the same position.
+    _renumber_banner_positions(parent)
     return True, None
+
+
+def _renumber_banner_positions(cards: list) -> None:
+    """Rewrite ``banner_position`` on each card to match its 1-based index.
+
+    No-op for cards that do not carry the property (e.g. On the Radar).
+    """
+    if not isinstance(cards, list):
+        return
+    for i, card in enumerate(cards):
+        if not isinstance(card, dict):
+            continue
+        data = card.get("data")
+        if not isinstance(data, dict):
+            continue
+        commands = data.get("commands")
+        if not isinstance(commands, dict):
+            continue
+        position = i + 1
+        for actions in commands.values():
+            if not isinstance(actions, list):
+                continue
+            for action in actions:
+                if not isinstance(action, dict) or action.get("id") != "analytics":
+                    continue
+                adata = action.get("data")
+                if not isinstance(adata, dict):
+                    continue
+                props = adata.get("properties")
+                if isinstance(props, dict) and "banner_position" in props:
+                    props["banner_position"] = position
 
 
 def bulk_create_screens(names, tenant_id, cookies,
