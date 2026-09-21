@@ -61,7 +61,7 @@ export const TOOLS = [
     id: "homepage",
     group: "homepage",
     title: "Carousels",
-    desc: "Edit HomePage Cards, On the Radar, and Top Story carousel cards — preview URLs, routes, and dimensions.",
+    desc: "Edit HomePage Cards, On the Radar, Top Story, and Whale Trades — preview URLs, routes, and dimensions.",
     tag: "Browse · Edit",
   },
   {

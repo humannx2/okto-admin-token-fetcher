@@ -51,9 +51,11 @@ ALPHA_SCREENS = [
 # Carousel cards: leave width/height/route inputs empty to keep the card's
 # current defaults (Top Story routes ship empty; fill only when needed).
 HOMEPAGE_WIDGETS = [
-    {"label": "HomePage Cards", "widget_id": "48762b08-edf6-4ed1-8d63-973c7c859a94"},
-    {"label": "On the Radar",      "widget_id": "817c7384-1872-4497-8eec-4aeeb3b4594a"},
-    {"label": "Top Story",         "widget_id": "995a96c6-d61c-4619-9b6e-9d87b07e5dee"},
+    {"label": "HomePage Cards",        "widget_id": "48762b08-edf6-4ed1-8d63-973c7c859a94"},
+    {"label": "On the Radar",          "widget_id": "817c7384-1872-4497-8eec-4aeeb3b4594a"},
+    {"label": "Top Story",             "widget_id": "995a96c6-d61c-4619-9b6e-9d87b07e5dee"},
+    {"label": "Whale Trades Header",   "widget_id": "efd03dee-31ae-4275-abdb-4fa738f5d67c"},
+    {"label": "Whale Trades Body",     "widget_id": "a0aae8de-048d-4a19-9f5a-ba32cbe1f18a"},
 ]
 
 # AdminJS resource id backing SDUI screens. New screens are created via the
