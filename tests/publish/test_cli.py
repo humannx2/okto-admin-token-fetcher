@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 import pytest
 
@@ -19,6 +20,7 @@ def cli(fake_bff, make_png, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(publish_cards, "fetch_hosted", lambda url: None)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(publish_cards, "BACKUP_DIR", tmp_path / "backups")
+    monkeypatch.setattr(publish_cards, "DEFAULT_COOKIE_FILE", tmp_path / "no-cookie-file")
     make_png("l.png", 600, 300)
     make_png("d.png", 600, 300)
 
@@ -51,7 +53,9 @@ def test_plan_exit_codes(cli):
 
 
 def test_apply_refuses_with_problems(cli):
-    code, out = cli["run"]("apply", "--manifest", cli["manifest"](1, 9))
+    m = cli["manifest"](1, 9)
+    cli["run"]("plan", "--manifest", m)
+    code, out = cli["run"]("apply", "--manifest", m)
     assert code == 1
     assert cli["bff"].called("update_widget") == [] and cli["bff"].called("upload_pair") == []
 
@@ -76,7 +80,9 @@ def test_apply_publishes(cli, monkeypatch):
         return with_values(detail(HP), {tuple(e["path"]): e["value"] for e in edits})
     bff.widget_detail = after_save
     monkeypatch.setattr(publish_cards, "fetch_hosted", cdn.get)
-    code, out = cli["run"]("apply", "--manifest", cli["manifest"](1))
+    m = cli["manifest"](1)
+    assert cli["run"]("plan", "--manifest", m)[0] == 0
+    code, out = cli["run"]("apply", "--manifest", m)
     assert code == 0, out
     assert "published" in out and sdui in out
 
@@ -97,6 +103,7 @@ def test_local_tool_down_exit_4(cli):
 def test_cookie_never_in_output(cli):
     outputs = [cli["run"]("plan", "--manifest", cli["manifest"](1, 9))[1],
                cli["run"]("cards", "--carousel", "radar")[1],
+               cli["run"]("plan", "--manifest", cli["manifest"](1))[1],
                cli["run"]("apply", "--manifest", cli["manifest"](1))[1]]
     assert all(COOKIE not in o and "secret-cookie" not in o for o in outputs)
 
@@ -108,3 +115,66 @@ def test_cards_lists_positions(cli):
         assert text not in out
     for text in ("HomePage Cards", "https://img/old1.png", "dcxgo://old3", "300x150"):
         assert text in out
+
+
+def test_apply_requires_plan_first(cli):
+    code, out = cli["run"]("apply", "--manifest", cli["manifest"](1))
+    assert code == 1 and "plan" in out
+    assert cli["bff"].called("upload_pair") == [] and cli["bff"].called("update_widget") == []
+
+
+def test_apply_refuses_when_carousel_reordered_after_plan(cli):
+    bff, m = cli["bff"], cli["manifest"](2)
+    assert cli["run"]("plan", "--manifest", m)[0] == 0
+    # A colleague discards card 1: old card 3 now sits at position 2.
+    bff.widgets[HP] = detail(HP, n=2, overrides={1: ("https://img/old2.png", "dcxgo://old2"),
+                                                 2: ("https://img/old3.png", "dcxgo://old3")})
+    code, out = cli["run"]("apply", "--manifest", m)
+    assert code == 1 and "changed since the preview you approved" in out
+    assert bff.called("upload_pair") == [] and bff.called("update_widget") == []
+
+
+def test_apply_refuses_when_images_changed_after_plan(cli, make_png):
+    m = cli["manifest"](1)
+    assert cli["run"]("plan", "--manifest", m)[0] == 0
+    make_png("l.png", 600, 300, color=(255, 0, 0, 255))
+    code, out = cli["run"]("apply", "--manifest", m)
+    assert code == 1 and "changed since the preview you approved" in out
+
+
+def test_apply_uses_day_from_plan(cli, monkeypatch):
+    m = cli["manifest"](1)
+    monkeypatch.setattr(publish_cards, "_today", lambda: date(2026, 12, 15))
+    cli["run"]("plan", "--manifest", m)
+    monkeypatch.setattr(publish_cards, "_today", lambda: date(2026, 12, 16))
+    cli["bff"].errors["update_widget"] = BffError(422, "Save rejected: x")
+    code, out = cli["run"]("apply", "--manifest", m)
+    assert "hp_s1_20261215" in out and "20261216" not in out
+
+
+def test_apply_exit_3_when_cookie_dies_before_save(cli):
+    bff, m = cli["bff"], cli["manifest"](1)
+    assert cli["run"]("plan", "--manifest", m)[0] == 0
+    reads = {"n": 0}
+
+    def detail_fn(widget_id):
+        reads["n"] += 1
+        if reads["n"] > 2:  # apply's re-plan + guard read succeed, then the cookie is gone
+            raise BffError(401, "Session expired. Please update your cookie.")
+        return detail(HP)
+
+    bff.widget_detail = detail_fn
+    bff.upload_pair = lambda *a: (_ for _ in ()).throw(
+        BffError(502, "Could not obtain CSRF token; please re-login to the Okto admin and retry."))
+    code, out = cli["run"]("apply", "--manifest", m)
+    assert code == 3 and "fresh okto-admin cookie" in out
+
+
+def test_cookie_file_wins_over_env(cli, monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(publish_cards, "BffClient", lambda base, cookie: seen.append(cookie) or cli["bff"])
+    cookie_file = tmp_path / "cookie.txt"
+    cookie_file.write_text("fresh-cookie\n")
+    monkeypatch.setenv("OKTO_ADMIN_COOKIE_FILE", str(cookie_file))
+    cli["run"]("cards", "--carousel", "hp")
+    assert seen == ["fresh-cookie"]

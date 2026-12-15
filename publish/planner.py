@@ -1,5 +1,6 @@
 """Work out what a publish run will change, without changing anything."""
 
+import hashlib
 from datetime import date
 from pathlib import Path
 
@@ -109,3 +110,39 @@ def render_table(plan: list[PlannedCard]) -> str:
 
 def _cell(value) -> str:
     return "—" if value in (None, "") else str(value).replace("|", "\\|")
+
+
+def approval_record(pc: PlannedCard) -> dict:
+    """What the operator approved for this card, for ``apply`` to hold the run to."""
+    def digest(path):
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError:
+            return None
+    return {
+        "carousel": pc.card.carousel,
+        "position": pc.card.position,
+        "base_name": pc.base_name,
+        "edits": pc.edits,
+        "old_values": [[list(p), v] for p, v in pc.old_values.items()],
+        "light_sha256": digest(pc.card.light),
+        "dark_sha256": digest(pc.card.dark),
+    }
+
+
+def hold_to_approved(plan: list[PlannedCard], approved: list[dict]) -> None:
+    """Refuse every card that no longer matches the preview the operator approved."""
+    if len(plan) != len(approved):
+        for pc in plan:
+            pc.problems.append("the manifest changed since the preview you approved; run plan again.")
+        return
+    labels = {"base_name": "file name", "edits": "new values", "old_values": "card's current values",
+              "light_sha256": "light image", "dark_sha256": "dark image"}
+    for pc, then in zip(plan, approved):
+        now = approval_record(pc)
+        changed = [label for key, label in labels.items() if now.get(key) != then.get(key)]
+        if (now["carousel"], now["position"]) != (then.get("carousel"), then.get("position")):
+            changed.insert(0, "target card")
+        if changed:
+            pc.problems.append(f"changed since the preview you approved ({', '.join(changed)}); "
+                               "run plan again and re-check.")

@@ -226,7 +226,7 @@ def _write_backup(backup_dir: Path, widget_id: str, cards: list[PlannedCard], no
     path, n = folder / f"{stamp}.json", 1
     while path.exists():  # never overwrite: an earlier backup may hold the original values
         n += 1
-        path = folder / f"{stamp}-{n}.json"
+        path = folder / f"{stamp}_{n}.json"  # "_" sorts after ".", so name order = time order
     path.write_text(json.dumps({
         "widget_id": widget_id,
         "label": carousel_label(cards[0].card.carousel),

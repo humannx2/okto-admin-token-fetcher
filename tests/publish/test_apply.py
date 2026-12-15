@@ -197,6 +197,7 @@ def test_backup_never_overwrites_an_earlier_one(env):
     pl[0].old_values = {k: v for k, v in zip(pl[0].old_values, [e["value"] for e in pl[0].edits])}
     second = run(env, pl)[0].backup
     assert second != first and first.read_text() == original
+    assert sorted(p.name for p in first.parent.glob("*.json")) == [first.name, second.name]  # name order = time order
 
 
 CSRF_502 = BffError(502, "Could not obtain CSRF token; please re-login to the Okto admin and retry.")

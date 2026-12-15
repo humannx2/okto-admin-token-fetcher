@@ -220,3 +220,4 @@ __marimo__/
 # publish_cards.py backups and per-run card manifests (local only)
 backups/
 cards/
+.okto_cookie
