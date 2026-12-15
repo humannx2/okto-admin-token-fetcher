@@ -58,7 +58,15 @@ def test_apply_refuses_with_problems(cli):
 
 def test_apply_publishes(cli, monkeypatch):
     bff = cli["bff"]
-    bff.upload_result = {"light": "u", "dark": "u"}
+    cdn = {}
+
+    def upload(base, light, dark):
+        bff.calls.append(("upload_pair", base))
+        urls = {t: f"https://images.okto.tech/app_images/{t}_defi_sdk_dcx/{base}.png" for t in ("light", "dark")}
+        cdn.update({urls["light"]: light, urls["dark"]: dark})
+        return urls
+
+    bff.upload_pair = upload
     sdui = "https://images.okto.tech/app_images/@{theme}/hp_s1_" 
     def after_save(widget_id):
         bff.calls.append(("widget_detail", widget_id))
@@ -67,7 +75,7 @@ def test_apply_publishes(cli, monkeypatch):
         edits = bff.called("update_widget")[0][2]
         return with_values(detail(HP), {tuple(e["path"]): e["value"] for e in edits})
     bff.widget_detail = after_save
-    monkeypatch.setattr(publish_cards, "fetch_hosted", lambda url: None if not bff.called("upload_pair") else b"png")
+    monkeypatch.setattr(publish_cards, "fetch_hosted", cdn.get)
     code, out = cli["run"]("apply", "--manifest", cli["manifest"](1))
     assert code == 0, out
     assert "published" in out and sdui in out

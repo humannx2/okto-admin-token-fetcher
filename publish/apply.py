@@ -1,15 +1,20 @@
-"""Carry out a plan: back up, upload, save once per carousel, verify.
+"""Carry out a plan: back up, upload, check, save once per carousel, verify.
 
 Order per carousel:
-1. Re-read the carousel; refuse it if any target value moved since the preview.
-2. Write the backup (old values of every path we will change).
+1. Re-read the carousel; refuse it if any target value differs from the plan.
+2. Write the backup (each card's old and new values; with --overwrite, also a
+   copy of every hosted image about to be replaced).
 3. Upload image pairs that are not already hosted.
-4. One ``update-widget`` call with every card's edits.
-5. Re-read and fetch each theme URL to prove the cards are live.
+4. Fetch both theme URLs of every card and require the bytes to equal the local
+   PNGs; a card that fails is dropped before anything goes live.
+5. One ``update-widget`` call with the remaining cards' edits.
+6. Re-read and re-fetch to prove the cards are live.
 
-An expired cookie stops the run: cards already uploaded are reported as
-``uploaded_not_wired`` (rerunning is safe — identical hosted bytes skip the
-upload), everything after is ``skipped``.
+The local tool answers a dead cookie with 401 on reads but 502 ("Could not
+obtain CSRF token") on writes, so any write error is followed by a read: a 401
+there means the cookie expired and the run stops. Cards already uploaded are
+then ``uploaded_not_wired`` (rerunning is safe — identical hosted bytes skip the
+upload); everything after is ``skipped``.
 """
 
 import json
@@ -17,10 +22,10 @@ from datetime import datetime
 from pathlib import Path
 
 from publish.bff_client import BffError
+from publish.carousel import carousel_label
 from publish.hosted import fetch_hosted
 from publish.links import theme_urls
 from publish.models import CardResult, PlannedCard, PublishError
-from publish.carousel import carousel_label
 
 COOKIE_EXPIRED = "cookie expired — paste a fresh okto-admin cookie and rerun"
 
@@ -41,9 +46,9 @@ def apply_plan(plan: list[PlannedCard], bff, backup_dir: Path, now: datetime,
             for i in indexes:
                 results[i] = _result(plan[i], "skipped", error=COOKIE_EXPIRED)
             continue
+        run = _CarouselRun(widget_id, [(i, plan[i]) for i in indexes], bff, backup_dir, now, fetch, results)
         try:
-            _apply_carousel(widget_id, [plan[i] for i in indexes], indexes, bff, backup_dir, now,
-                            fetch, results)
+            run.go()
         except _Stop:
             stopped = True
     return [results[i] for i in range(len(plan))]
@@ -53,81 +58,119 @@ class _Stop(Exception):
     """Raised after recording results when the cookie expired."""
 
 
-def _apply_carousel(widget_id, cards, indexes, bff, backup_dir, now, fetch, results):
-    uploaded: set[int] = set()
+class _CarouselRun:
+    def __init__(self, widget_id, cards, bff, backup_dir, now, fetch, results):
+        self.widget_id, self.cards, self.bff = widget_id, cards, bff
+        self.backup_dir, self.now, self.fetch, self.results = backup_dir, now, fetch, results
+        self.uploaded: set[int] = set()
+        self.backup = None
 
-    def stop(error=COOKIE_EXPIRED):
-        for i, pc in zip(indexes, cards):
-            if i not in results:
-                status = "uploaded_not_wired" if i in uploaded else "skipped"
-                results[i] = _result(pc, status, backup=backup, error=error)
+    def go(self):
+        try:
+            current = _current_values(self.bff.widget_detail(self.widget_id))
+        except BffError as e:
+            if e.expired:
+                self._stop()
+            return self._fail_rest(f"could not read the carousel: {e}")
+
+        moved = [f"card {pc.card.position}" for _, pc in self.cards
+                 if any(current.get(path) != old for path, old in pc.old_values.items())]
+        if moved:
+            label = carousel_label(self.cards[0][1].card.carousel)
+            return self._fail_rest(f"{label} changed since the preview ({', '.join(moved)}); run plan again.")
+
+        self.backup = _write_backup(self.backup_dir, self.widget_id, [pc for _, pc in self.cards], self.now)
+        self._keep_replaced_images()
+
+        live = []
+        for i, pc in self.cards:
+            if pc.upload_needed:
+                try:
+                    self.bff.upload_pair(pc.base_name, *_local(pc).values())
+                    self.uploaded.add(i)
+                except BffError as e:
+                    self._fail_or_stop(i, pc, str(e))
+                    continue
+            problem = _check_images(pc, self.fetch)
+            if problem:
+                self._set(i, pc, "failed", problem + " — not saved")
+                continue
+            live.append((i, pc))
+        if not live:
+            return
+
+        try:
+            saved = self.bff.update_widget(self.widget_id, [e for _, pc in live for e in pc.edits])
+        except BffError as e:
+            if e.expired or self._cookie_dead():
+                self._stop()
+            for i, pc in live:
+                self._set(i, pc, "failed", f"save failed: {e}")
+            return
+
+        skipped = {tuple(p) for p in (saved.get("skipped") or []) if isinstance(p, list)}
+        try:
+            after = _current_values(self.bff.widget_detail(self.widget_id))
+            verify_error = None
+        except BffError as e:
+            after, verify_error = None, f"saved, but could not re-read to verify: {e}"
+        for i, pc in live:
+            missed = [p for p in (tuple(e["path"]) for e in pc.edits) if p in skipped]
+            if missed:
+                self._set(i, pc, "failed", f"edit not applied at {list(missed[0])} (carousel changed?)")
+            elif after is None:
+                self._set(i, pc, "failed", verify_error)
+            else:
+                problem = _verify_saved(pc, after) or _check_images(pc, self.fetch)
+                self._set(i, pc, "failed" if problem else "published", problem)
+
+    def _keep_replaced_images(self):
+        """With --overwrite, save the hosted bytes we are about to replace."""
+        for _, pc in self.cards:
+            if not pc.overwrites:
+                continue
+            for theme, url in theme_urls(pc.sdui_url).items():
+                old = self.fetch(url)
+                if old:
+                    (self.backup.parent / f"{self.backup.stem}-{pc.base_name}-{theme}.png").write_bytes(old)
+
+    def _cookie_dead(self) -> bool:
+        try:
+            self.bff.widget_detail(self.widget_id)
+        except BffError as e:
+            return e.expired
+        except PublishError:
+            return False
+        return False
+
+    def _fail_or_stop(self, i, pc, error):
+        if self._cookie_dead():
+            self._stop()
+        self._set(i, pc, "failed", error)
+
+    def _stop(self):
+        for i, pc in self.cards:
+            if i not in self.results:
+                status = "uploaded_not_wired" if i in self.uploaded else "skipped"
+                self._set(i, pc, status, COOKIE_EXPIRED)
         raise _Stop()
 
-    backup = None
-    try:
-        current = _current_values(bff.widget_detail(widget_id))
-    except BffError as e:
-        if e.expired:
-            stop()
-        return _fail_all(cards, indexes, results, f"could not read the carousel: {e}")
+    def _fail_rest(self, error):
+        for i, pc in self.cards:
+            if i not in self.results:
+                self._set(i, pc, "failed", error)
 
-    moved = [f"card {pc.card.position}" for pc in cards
-             if any(current.get(path) != old for path, old in pc.old_values.items())]
-    if moved:
-        label = carousel_label(cards[0].card.carousel)
-        return _fail_all(cards, indexes, results,
-                         f"{label} changed since the preview ({', '.join(moved)}); run plan again.")
-
-    backup = _write_backup(backup_dir, widget_id, cards, now)
-
-    live = []
-    for i, pc in zip(indexes, cards):
-        if pc.upload_needed:
-            try:
-                bff.upload_pair(pc.base_name, Path(pc.card.light).read_bytes(), Path(pc.card.dark).read_bytes())
-                uploaded.add(i)
-            except BffError as e:
-                if e.expired:
-                    stop()
-                results[i] = _result(pc, "failed", backup=backup, error=str(e))
-                continue
-        live.append((i, pc))
-    if not live:
-        return
-
-    edits = [e for _, pc in live for e in pc.edits]
-    try:
-        saved = bff.update_widget(widget_id, edits)
-    except BffError as e:
-        if e.expired:
-            stop()
-        for i, pc in live:
-            status = "uploaded_not_wired" if i in uploaded else "failed"
-            results[i] = _result(pc, status, backup=backup, error=f"save failed: {e}")
-        return
-
-    skipped = {tuple(p) for p in (saved.get("skipped") or []) if isinstance(p, list)}
-    try:
-        after = _current_values(bff.widget_detail(widget_id))
-    except BffError as e:
-        after, verify_error = None, f"saved, but could not re-read to verify: {e}"
-    for i, pc in live:
-        missed = [p for p in (tuple(e["path"]) for e in pc.edits) if p in skipped]
-        if missed:
-            results[i] = _result(pc, "failed", backup=backup,
-                                 error=f"edit not applied at {list(missed[0])} (carousel changed?)")
-            continue
-        if after is None:
-            results[i] = _result(pc, "failed", backup=backup, error=verify_error)
-            continue
-        problem = _verify(pc, after, fetch)
-        results[i] = _result(pc, "failed" if problem else "published", backup=backup, error=problem)
+    def _set(self, i, pc, status, error=None):
+        self.results[i] = _result(pc, status, backup=self.backup, error=error)
 
 
-def _verify(pc: PlannedCard, after: dict, fetch) -> str | None:
-    for edit in pc.edits:
-        if after.get(tuple(edit["path"])) != edit["value"]:
-            return f"saved value at {edit['path']} is {after.get(tuple(edit['path']))!r}, not the new one"
+def _local(pc: PlannedCard) -> dict[str, bytes]:
+    return {"light": Path(pc.card.light).read_bytes(), "dark": Path(pc.card.dark).read_bytes()}
+
+
+def _check_images(pc: PlannedCard, fetch) -> str | None:
+    """Both theme URLs must serve exactly the local PNGs."""
+    local = _local(pc)
     for theme, url in theme_urls(pc.sdui_url).items():
         try:
             body = fetch(url)
@@ -135,23 +178,45 @@ def _verify(pc: PlannedCard, after: dict, fetch) -> str | None:
             return f"{theme} image check failed: {e}"
         if not body:
             return f"{theme} image is not served at {url}"
+        if body != local[theme]:
+            return f"{theme} image at {url} is not the uploaded file"
+    return None
+
+
+def _verify_saved(pc: PlannedCard, after: dict) -> str | None:
+    for edit in pc.edits:
+        value = after.get(tuple(edit["path"]))
+        if value != edit["value"]:
+            return f"saved value at {edit['path']} is {value!r}, not the new one"
     return None
 
 
 def restore_backup(path: Path, bff) -> dict:
-    """Put back the values a backup recorded, if nobody changed them since."""
+    """Put back each card's old values, if that card still shows what we published.
+
+    Cards that were never published, or were edited again since, are left alone
+    and listed in ``not_restored``. Raises if no card can be restored.
+    """
     data = json.loads(Path(path).read_text())
     widget_id = data["widget_id"]
     current = _current_values(bff.widget_detail(widget_id))
-    changed = [e["path"] for e in data["new"] if current.get(tuple(e["path"])) != e["value"]]
-    if changed:
-        raise PublishError(f"{data.get('label', widget_id)} changed after this publish "
-                           f"(e.g. {changed[0]}); not restoring over newer edits.")
-    edits = [{"path": o["path"], "value": str(o["value"])} for o in data["old"]
-             if isinstance(o["value"], str) and o["value"] != ""]
-    not_restorable = [o["path"] for o in data["old"] if not (isinstance(o["value"], str) and o["value"])]
+
+    edits, not_restored, not_restorable = [], [], []
+    for card in data["cards"]:
+        if any(current.get(tuple(e["path"])) != e["value"] for e in card["new"]):
+            not_restored.append(card["position"])
+            continue
+        for old in card["old"]:
+            if isinstance(old["value"], str) and old["value"]:
+                edits.append({"path": old["path"], "value": old["value"]})
+            else:
+                not_restorable.append(old["path"])
+
+    if not edits and not not_restorable:
+        raise PublishError(f"{data.get('label', widget_id)} changed after this publish (or it never went "
+                           "live); not restoring over newer edits.")
     result = bff.update_widget(widget_id, edits) if edits else {"updated": 0, "skipped": []}
-    return {**result, "not_restorable": not_restorable}
+    return {**result, "not_restored": not_restored, "not_restorable": not_restorable}
 
 
 def _write_backup(backup_dir: Path, widget_id: str, cards: list[PlannedCard], now: datetime) -> Path:
@@ -166,8 +231,12 @@ def _write_backup(backup_dir: Path, widget_id: str, cards: list[PlannedCard], no
         "widget_id": widget_id,
         "label": carousel_label(cards[0].card.carousel),
         "taken_at": now.isoformat(),
-        "old": [{"path": list(p), "value": v} for pc in cards for p, v in pc.old_values.items()],
-        "new": [e for pc in cards for e in pc.edits],
+        "cards": [{
+            "position": pc.card.position,
+            "base_name": pc.base_name,
+            "old": [{"path": list(p), "value": v} for p, v in pc.old_values.items()],
+            "new": pc.edits,
+        } for pc in cards],
     }, indent=2))
     return path
 
@@ -179,11 +248,6 @@ def _current_values(detail: dict) -> dict:
         for d in e.get("dimensions") or []:
             values[tuple(d["path"])] = d.get("value")
     return values
-
-
-def _fail_all(cards, indexes, results, error):
-    for i, pc in zip(indexes, cards):
-        results[i] = _result(pc, "failed", error=error)
 
 
 def _result(pc: PlannedCard, status, backup=None, error=None) -> CardResult:

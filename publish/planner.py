@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from publish.bff_client import BffError
-from publish.carousel import card_at, carousel_label, carousel_widget_id, on_tap_route
+from publish.carousel import card_at, carousel_label, carousel_widget_id, list_cards, on_tap_route
 from publish.hosted import fetch_hosted
 from publish.images import validate_pair
 from publish.links import make_base_name, resolve_deeplink, sdui_image_url, theme_urls
@@ -45,7 +45,8 @@ def _plan_card(pc: PlannedCard, bff, day, overwrite, fetch, details, names) -> N
     if isinstance(detail, Exception):
         raise PublishError(f"Could not read {carousel_label(card.carousel)}: {detail}")
 
-    target = card_at((detail.get("widget") or {}).get("editables") or [], card.position)
+    editables = (detail.get("widget") or {}).get("editables") or []
+    target = card_at(editables, card.position)
     image, link = target.preview, on_tap_route(target)
     dims = {d.get("label"): d.get("value") for d in image.get("dimensions") or []}
 
@@ -72,10 +73,16 @@ def _plan_card(pc: PlannedCard, bff, day, overwrite, fetch, details, names) -> N
             pc.upload_needed = True
         elif hosted != local[theme]:
             if overwrite:
-                pc.upload_needed = True
+                pc.upload_needed = pc.overwrites = True
             else:
                 pc.problems.append(f"{url} already holds a different image; rerun with --overwrite "
                                    "to replace it, or change the symbol.")
+    if pc.overwrites:
+        others = [c.position for c in list_cards(editables)
+                  if c.preview and c.preview.get("value") == pc.sdui_url and c.position != card.position]
+        if others:
+            pc.problems.append(f"{pc.base_name}.png is also shown on card {', '.join(map(str, others))}; "
+                               "overwriting it would change that card too. Use a different symbol.")
 
 
 def render_table(plan: list[PlannedCard]) -> str:

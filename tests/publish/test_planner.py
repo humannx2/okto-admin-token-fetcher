@@ -5,7 +5,7 @@ import pytest
 from publish.bff_client import BffError
 from publish.models import Card
 from publish.planner import build_plan, render_table
-from tests.publish.helpers import HP, IMG0, IMG1, RADAR, ROUTE0, detail
+from tests.publish.helpers import HP, IMG0, IMG1, RADAR, ROUTE0, detail, with_values
 
 DAY = date(2026, 12, 15)
 SDUI = "https://images.okto.tech/app_images/@{theme}/hp_bip_20261215.png"
@@ -98,3 +98,10 @@ def test_render_table_has_old_and_new(setup):
                  LIGHT_URL):
         assert text in table
     assert str(IMG1) not in table
+
+
+def test_overwrite_refused_when_image_shown_on_another_card(setup):
+    bff, card = setup
+    bff.widgets[HP] = detail(HP, overrides={3: (SDUI, "dcxgo://x")})
+    [pc] = build_plan([card(1)], bff, DAY, overwrite=True, fetch=lambda u: b"other")
+    assert not pc.ok and "card 3" in pc.problems[0]

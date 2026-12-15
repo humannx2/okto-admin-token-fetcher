@@ -47,6 +47,7 @@ class PlannedCard:
     edits: list = field(default_factory=list)
     old_values: dict = field(default_factory=dict)
     upload_needed: bool = False
+    overwrites: bool = False  # replaces a hosted image that differs (--overwrite)
     problems: list = field(default_factory=list)
 
     @property
