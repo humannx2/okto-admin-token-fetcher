@@ -144,8 +144,12 @@
         <p class="panel__desc">
           Edit HomePage Cards, On the Radar, Top Story, and Whale Trades —
           preview URLs, optional routes, and dimensions (leave size/route blank to keep defaults).
+          Sync from Tasks copies Claude's latest upload into the SDUI database.
+          Publish from Notion replaces the four live cards only after you approve the preview.
         </p>
         <div class="panel__actions">
+          <button type="button" class="btn btn--outline btn--sm" id="notionSync">Sync from Tasks</button>
+          <button type="button" class="btn btn--sm" id="notionPublish">Publish from Notion</button>
           <button type="button" class="btn btn--outline btn--sm" id="homepageRefresh">Refresh</button>
         </div>
       </header>

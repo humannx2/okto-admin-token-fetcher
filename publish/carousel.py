@@ -5,10 +5,10 @@
 Carousels tab. Change both together.
 """
 
-from config import HOMEPAGE_WIDGETS
+from config import HOMEPAGE_WIDGETS, SECTION_TARGETS
 from publish.models import CarouselCard, PublishError
 
-CAROUSEL_LABELS = {"hp": "HomePage Cards", "radar": "On the Radar"}
+CAROUSEL_LABELS = {row["carousel"]: row["label"] for row in SECTION_TARGETS}
 
 
 def carousel_widget_id(carousel: str) -> str:

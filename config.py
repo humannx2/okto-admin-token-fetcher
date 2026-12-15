@@ -58,6 +58,16 @@ HOMEPAGE_WIDGETS = [
     {"label": "Whale Trades Body",     "widget_id": "a0aae8de-048d-4a19-9f5a-ba32cbe1f18a"},
 ]
 
+# Notion card drops. ``section`` is the select value on the drop.
+# ``carousel`` is the publish key (and the hosted file-name prefix).
+# ``label`` must match a HOMEPAGE_WIDGETS label. A new dashboard section is
+# a new row here plus a new Section option on the Notion database.
+SECTION_TARGETS = [
+    {"section": "Homepage",     "carousel": "hp",    "label": "HomePage Cards"},
+    {"section": "On the Radar", "carousel": "radar", "label": "On the Radar"},
+    {"section": "Whale trade",  "carousel": "whale", "label": "Whale Trades Body"},
+]
+
 # AdminJS resource id backing SDUI screens. New screens are created via the
 # resource-level `actions/new` endpoint (multipart form), which accepts
 # `name`, `description`, `status`, `tenantId`, and a stringified `config`.

@@ -14,12 +14,14 @@ import { initWidgetEdit } from "./panels/widget-edit.js";
 import { createHomepageBrowser, createScreensBrowser } from "./panels/widget-browser.js";
 import { initAlphaCreate } from "./panels/alpha-create.js";
 import { initAlphaUpdate } from "./panels/alpha-update.js";
+import { initNotionPublish } from "./panels/notion-publish.js";
 
 function boot() {
   initUi();
   initBackdrop();
   initShell();
   initWidgetEdit();
+  initNotionPublish();
 
   initImageUpload();
   initAlphaCreate();

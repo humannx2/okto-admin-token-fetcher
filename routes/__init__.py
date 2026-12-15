@@ -10,6 +10,7 @@ from routes.alpha import alpha_bp
 from routes.banner import banner_bp
 from routes.homepage import homepage_bp
 from routes.images import images_bp
+from routes.notion_publish import notion_publish_bp
 from routes.pages import pages_bp
 from routes.proxy import proxy_bp
 from routes.tokens import tokens_bp
@@ -23,3 +24,4 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(images_bp)
     app.register_blueprint(alpha_bp)
     app.register_blueprint(homepage_bp)
+    app.register_blueprint(notion_publish_bp)

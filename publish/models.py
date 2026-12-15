@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
-Carousel = Literal["hp", "radar"]
+# A key from config.SECTION_TARGETS (``hp``, ``radar``, ``whale``, …).
+Carousel = str
 
 
 class PublishError(Exception):

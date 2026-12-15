@@ -836,6 +836,59 @@ kbd {
   margin-top: 1.25rem;
 }
 
+.notion-plan {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: var(--t-xs);
+}
+
+.notion-plan th,
+.notion-plan td {
+  padding: 0.45rem 0.35rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.notion-plan th {
+  font-size: var(--t-2xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-wide);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.notion-plan img {
+  display: block;
+  width: 88px;
+  height: auto;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+}
+
+.notion-plan__url {
+  margin-top: 0.25rem;
+  word-break: break-all;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.72rem;
+  color: var(--muted-foreground);
+}
+
+.notion-section {
+  margin-top: 1rem;
+}
+
+.notion-section__title {
+  font-weight: var(--weight-semibold);
+}
+
+.notion-section__problems {
+  margin: 0.35rem 0 0;
+  color: var(--danger, #e85d5d);
+  font-size: var(--t-sm);
+}
+
 /* ── Reduced motion ──────────────────────────────────────────────────────── */
 
 /* The spinner is the one animation that must survive: a frozen spinner reads
