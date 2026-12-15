@@ -157,7 +157,11 @@ def restore_backup(path: Path, bff) -> dict:
 def _write_backup(backup_dir: Path, widget_id: str, cards: list[PlannedCard], now: datetime) -> Path:
     folder = Path(backup_dir) / widget_id
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{now.strftime('%Y%m%dT%H%M%SZ')}.json"
+    stamp = now.strftime('%Y%m%dT%H%M%SZ')
+    path, n = folder / f"{stamp}.json", 1
+    while path.exists():  # never overwrite: an earlier backup may hold the original values
+        n += 1
+        path = folder / f"{stamp}-{n}.json"
     path.write_text(json.dumps({
         "widget_id": widget_id,
         "label": carousel_label(cards[0].card.carousel),

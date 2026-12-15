@@ -183,3 +183,15 @@ def test_restore_refuses_when_widget_changed_since(env):
     bff.widgets[HP] = with_values(env["saved_state"](pl), {IMG0: "https://img/newer-edit.png"})
     with pytest.raises(PublishError, match="changed"):
         restore_backup(r.backup, bff)
+
+
+def test_backup_never_overwrites_an_earlier_one(env):
+    bff = env["bff"]
+    pl = env["plan"](env["card"](1, "aaa"))
+    bff.widgets[HP] = [detail(HP), env["saved_state"](pl)]
+    first = run(env, pl)[0].backup
+    original = first.read_text()
+    bff.widgets[HP] = env["saved_state"](pl)
+    pl[0].old_values = {k: v for k, v in zip(pl[0].old_values, [e["value"] for e in pl[0].edits])}
+    second = run(env, pl)[0].backup
+    assert second != first and first.read_text() == original
