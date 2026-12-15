@@ -2,33 +2,20 @@
  * The tool registry — one source of truth for the sidebar nav, the index
  * landing view, and the router. Adding a panel means adding one entry here.
  *
- * `order` drives the editorial 01–08 numbering the sidebar and index share.
+ * `order` drives the editorial numbering the sidebar and index share.
+ *
+ * Token Lookup and Bulk Lookup are deprecated and no longer registered.
  */
 
 export const INDEX_ROUTE = "index";
 
 export const GROUPS = [
-  { id: "tokens", label: "Tokens" },
   { id: "sdui", label: "SDUI · Alpha" },
   { id: "homepage", label: "SDUI · Carousels" },
   { id: "assets", label: "Assets" },
 ];
 
 export const TOOLS = [
-  {
-    id: "token-lookup",
-    group: "tokens",
-    title: "Token Lookup",
-    desc: "Resolve a single contract address to its internal token ID and metadata.",
-    tag: "Lookup",
-  },
-  {
-    id: "bulk",
-    group: "tokens",
-    title: "Bulk Lookup",
-    desc: "Resolve up to 200 addresses in one pass and export the results as CSV or JSON.",
-    tag: "Lookup · Export",
-  },
   {
     id: "alpha-screens",
     group: "sdui",

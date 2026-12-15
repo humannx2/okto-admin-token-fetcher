@@ -1,19 +1,14 @@
 /**
  * The app shell: header, cookie affordance, UI theme switch, sidebar index,
- * recent-lookups list, and the editorial index landing view.
+ * and the editorial index landing view.
  *
- * The sidebar is a flat grouped list where every tool is always visible. The
- * old Alpha submenu collapsed the whole tool list on entry and dumped you back
- * on Token Lookup on exit, which made the app feel like it had lost your
- * place.
+ * The sidebar is a flat grouped list where every tool is always visible.
  */
 
 import { $, escapeAttr, escapeHtml } from "./dom.js";
 import { GROUPS, INDEX_ROUTE, TOOLS, toolsInGroup } from "./routes.js";
 import {
-  clearHistory,
   getCookie,
-  getHistory,
   getTheme,
   hasCookie,
   isCookieValid,
@@ -164,61 +159,6 @@ function renderNav() {
   }).join("");
 }
 
-/* ── Recent lookups ─────────────────────────────────────────────────────── */
-
-let onHistoryPick = null;
-
-export function setHistoryHandler(fn) {
-  onHistoryPick = fn;
-}
-
-export function renderHistory() {
-  const list = $("#historyList");
-  const clear = $("#historyClear");
-  if (!list) return;
-
-  const items = getHistory();
-  if (clear) clear.hidden = items.length === 0;
-
-  if (!items.length) {
-    list.innerHTML = `<p class="history__empty">No lookups yet.</p>`;
-    return;
-  }
-
-  list.innerHTML = items
-    .map((h) => {
-      const primary = h.name || h.short;
-      const secondary = h.name
-        ? h.symbol && h.symbol !== h.name
-          ? `${h.symbol} · ${h.short}`
-          : h.short
-        : "";
-      return `<button type="button" class="history__item" data-address="${escapeAttr(h.address)}"
-                title="${escapeAttr(h.address)}">
-        <span class="history__name">
-          ${escapeHtml(primary)}
-          ${secondary ? `<span class="history__sub">${escapeHtml(secondary)}</span>` : ""}
-        </span>
-        <span class="history__time">${escapeHtml(h.time)}</span>
-      </button>`;
-    })
-    .join("");
-}
-
-function initHistory() {
-  $("#historyList")?.addEventListener("click", (e) => {
-    const btn = e.target.closest(".history__item");
-    if (!btn || !onHistoryPick) return;
-    onHistoryPick(btn.dataset.address);
-  });
-
-  $("#historyClear")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    clearHistory();
-    renderHistory();
-  });
-}
-
 /* ── Index view ──────────────────────────────────────────────────────────── */
 
 /**
@@ -300,8 +240,6 @@ export function initShell() {
   initCookie();
   renderNav();
   renderIndexView();
-  renderHistory();
-  initHistory();
   initDrawer();
   initShortcuts();
 }

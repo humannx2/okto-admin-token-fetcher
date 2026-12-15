@@ -10,6 +10,15 @@ import { escapeAttr, escapeHtml, plural, setStatus } from "../dom.js";
 import { errorMessage, postJson } from "../api.js";
 import { badge, confirmDialog, copyButton, setLoading, toastError, toastOk } from "../ui.js";
 
+/** Mirrors config.WIDGET_DEEPLINK_TEMPLATE. */
+const DEEPLINK_TEMPLATE =
+  "dcxgo://go.coindcx.com/usperps?market=xyz:{market_ticker}&tab=trade&side=long";
+
+function deeplinkForTicker(ticker) {
+  const market = (ticker || "").trim().toUpperCase();
+  return market ? DEEPLINK_TEMPLATE.replace("{market_ticker}", market) : "";
+}
+
 /** Per-kind endpoints and the repaint hook registered by each browser. */
 const KINDS = {
   alpha: { update: "/api/alpha/update-widget", mutate: "/api/alpha/mutate-card", refresh: null },
@@ -82,7 +91,7 @@ function canMutate(path) {
   return Array.isArray(path) && path.length > 0 && Number.isInteger(path[path.length - 1]);
 }
 
-function renderRow(e, { withDims = false } = {}) {
+function renderRow(e, { withDims = false, withTicker = false } = {}) {
   const dims = withDims && Array.isArray(e.dimensions) ? e.dimensions : [];
   const dimsHtml = dims.length
     ? `<div class="edit-dims">
@@ -106,15 +115,32 @@ function renderRow(e, { withDims = false } = {}) {
       ? "leave empty to keep · fill to set route"
       : "leave empty to keep the current value";
 
+  const routeInput = `<input type="text" class="edit-input" data-path="${escapeAttr(JSON.stringify(e.path))}"
+           ${withTicker ? 'data-on-tap-route' : ""}
+           placeholder="${escapeAttr(placeholder)}"
+           aria-label="${escapeAttr(`New value for ${e.label || e.kind}`)}"
+           autocomplete="off" spellcheck="false" />`;
+
+  const valueControl = withTicker
+    ? `<div class="edit-route-line">
+        <label class="edit-ticker">
+          <span class="edit-dim__label">Ticker</span>
+          <input type="text" class="edit-input edit-ticker__input" data-market-ticker
+                 placeholder="BTC"
+                 aria-label="${escapeAttr(`Market ticker for ${e.label || "route"}`)}"
+                 title="Fills the on_tap route. Leave empty to keep the current link."
+                 autocomplete="off" spellcheck="false" />
+        </label>
+        ${routeInput}
+      </div>`
+    : routeInput;
+
   return `<div class="edit-row">
     <div class="edit-row__meta">
       ${badge(e.label || e.kind, e.kind === "deeplink" ? "off" : "on")}
       <code class="edit-row__current" title="${escapeAttr(String(e.value ?? ""))}">${escapeHtml(current)}</code>
     </div>
-    <input type="text" class="edit-input" data-path="${escapeAttr(JSON.stringify(e.path))}"
-           placeholder="${escapeAttr(placeholder)}"
-           aria-label="${escapeAttr(`New value for ${e.label || e.kind}`)}"
-           autocomplete="off" spellcheck="false" />
+    ${valueControl}
     ${dimsHtml}
   </div>`;
 }
@@ -132,18 +158,25 @@ export function renderWidgetEdit(widget, kind = "alpha") {
     .map((card, i) => {
       const parts = [];
       if (card.preview) parts.push(renderRow(card.preview, { withDims: true }));
-      card.deeplinks.forEach((d) => parts.push(renderRow(d)));
+      card.deeplinks.forEach((d) =>
+        parts.push(
+          renderRow(d, {
+            withTicker: kind === "homepage" && d.label === "on_tap route",
+          }),
+        ),
+      );
       if (!parts.length) return "";
 
       const mutable = canMutate(card.componentPath);
       const guard = mutable
         ? ""
         : ' disabled title="This card is not a list entry, so it cannot be duplicated or discarded"';
+      const hasTicker = kind === "homepage" && card.deeplinks.some((d) => d.label === "on_tap route");
 
       return `<div class="edit-card" data-component-path="${escapeAttr(JSON.stringify(card.componentPath || []))}">
         <div class="edit-card__head">
           <span class="edit-card__title">Card ${i + 1}</span>
-          <span class="edit-card__hint">preview · size · on_tap</span>
+          <span class="edit-card__hint">${hasTicker ? "preview · size · ticker · on_tap" : "preview · size · on_tap"}</span>
           <div class="edit-card__actions">
             <button type="button" class="btn-text" data-widget-action="duplicate"${guard}>Duplicate</button>
             <button type="button" class="btn-text btn-text--danger" data-widget-action="discard"${guard}>Discard</button>
@@ -277,8 +310,35 @@ async function mutate(container, cardEl, btn, action) {
   }
 }
 
+/**
+ * A filled ticker writes the US perps deeplink into the neighbouring on_tap
+ * route. Clearing the ticker clears that generated value, so save leaves the
+ * stored link untouched. A route the operator typed by hand is left alone.
+ */
+function syncTicker(tickerInput) {
+  const line = tickerInput.closest(".edit-route-line");
+  const route = line?.querySelector("[data-on-tap-route]");
+  if (!route) return;
+
+  const generated = deeplinkForTicker(tickerInput.value);
+  if (generated) {
+    route.value = generated;
+    route.dataset.filledByTicker = generated;
+    return;
+  }
+  if (route.dataset.filledByTicker && route.value === route.dataset.filledByTicker) {
+    route.value = "";
+  }
+  delete route.dataset.filledByTicker;
+}
+
 /** One delegated listener covers every edit block the browsers ever render. */
 export function initWidgetEdit() {
+  document.addEventListener("input", (e) => {
+    const ticker = e.target.closest("[data-market-ticker]");
+    if (ticker) syncTicker(ticker);
+  });
+
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-widget-action]");
     if (!btn || btn.disabled) return;

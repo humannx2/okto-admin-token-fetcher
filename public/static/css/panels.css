@@ -743,6 +743,28 @@
   font-size: var(--t-2xs);
 }
 
+.edit-route-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.edit-ticker {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+
+.edit-ticker__input {
+  width: 6.5rem;
+}
+
+.edit-route-line > .edit-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .edit-dims {
   display: flex;
   flex-wrap: wrap;

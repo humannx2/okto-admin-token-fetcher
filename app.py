@@ -19,7 +19,13 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 def create_app() -> Flask:
-    app = Flask(__name__, static_folder="static")
+    # ``public/`` is what Vercel serves from the CDN. The same tree is the
+    # local static folder, so ``python app.py`` and a Vercel deploy share URLs.
+    app = Flask(
+        __name__,
+        static_folder="public/static",
+        static_url_path="/static",
+    )
     CORS(app)
     register_blueprints(app)
     return app

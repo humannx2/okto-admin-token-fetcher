@@ -147,8 +147,8 @@ DEFAULT_WIDGET_CONFIG = {
     },
 }
 # Keys that vary per widget row (everything else stays as in DEFAULT_WIDGET_CONFIG).
-# ``buttonDeeplink`` is derived from the ticker (see WIDGET_DEEPLINK_TEMPLATE) and
-# shown read-only in the UI; the widget record name is
+# ``buttonDeeplink`` is derived from the market ticker (see WIDGET_DEEPLINK_TEMPLATE)
+# and shown read-only in the UI; the widget record name is
 # ``custom_earnings_bottomsheet_{TICKER}``.
 WIDGET_ROW_FIELDS = (
     "ticker",
@@ -160,7 +160,7 @@ WIDGET_ROW_FIELDS = (
 )
 WIDGET_NAME_PREFIX = "custom_earnings_bottomsheet_"
 WIDGET_DEEPLINK_TEMPLATE = (
-    "dcxgo://go.coindcx.com/usperps?market=xyz:{market_name}&tab=trade&side=long"
+    "dcxgo://go.coindcx.com/usperps?market=xyz:{market_ticker}&tab=trade&side=long"
 )
 # JSON path into DEFAULT_WIDGET_CONFIG for the bottomsheet image URL.
 # Used by Alpha Update list + save (frontend echoes it back on edit).
@@ -204,7 +204,8 @@ PROXY_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 # Banner generation constants. Templates are 1005x156 RGBA PNGs with the
 # Fartcoin "F" baked into the coin spot; we overlay a circular-masked token
 # logo on top of that area. Tweak BANNER_LOGO_RECT if alignment drifts.
-BANNERS_DIR = os.path.join("static", "banners")
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+BANNERS_DIR = os.path.join(_ROOT, "public", "static", "banners")
 BANNER_PATHS = {
     "light": os.path.join(BANNERS_DIR, "light.png"),
     "dark":  os.path.join(BANNERS_DIR, "dark.png"),

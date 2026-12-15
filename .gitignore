@@ -221,3 +221,6 @@ __marimo__/
 backups/
 cards/
 .okto_cookie
+
+# Vercel CLI project link (local only)
+.vercel

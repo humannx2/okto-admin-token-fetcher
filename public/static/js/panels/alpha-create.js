@@ -13,7 +13,7 @@ const WIDGET_ROW_KEYS = ["ticker", "imageUrl", "eventTime", "eventType", "bodyIm
 const EVENT_TIME_RE =
   /^(?:[1-9]|[12]\d|3[01]) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec), (?:[1-9]|1[0-2]):[0-5]\d(?:AM|PM)$/;
 const DEEPLINK_TEMPLATE =
-  "dcxgo://go.coindcx.com/usperps?market=xyz:{market_name}&tab=trade&side=long";
+  "dcxgo://go.coindcx.com/usperps?market=xyz:{market_ticker}&tab=trade&side=long";
 const MAX_SHEET_ROWS = 100;
 
 const PLACEHOLDERS = {
@@ -27,7 +27,7 @@ const PLACEHOLDERS = {
 
 function deeplinkForTicker(ticker) {
   const market = (ticker || "").trim().toUpperCase();
-  return market ? DEEPLINK_TEMPLATE.replace("{market_name}", market) : "";
+  return market ? DEEPLINK_TEMPLATE.replace("{market_ticker}", market) : "";
 }
 
 function nameLines(el) {

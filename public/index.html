@@ -95,14 +95,6 @@
       <!-- Groups and tools are rendered from routes.js so the nav, the router,
            and the overview grid can never drift apart. -->
       <div id="nav"></div>
-
-      <div class="sidebar__section">
-        <div class="sidebar__label-row">
-          <span class="sidebar__label">Recent lookups</span>
-          <button type="button" class="btn-text" id="historyClear" hidden>Clear</button>
-        </div>
-        <div class="history" id="historyList"></div>
-      </div>
     </div>
   </aside>
 
@@ -115,73 +107,11 @@
         <span class="pill pill--quiet">Aditya's tooling</span>
         <h1 class="hero__title">Every admin task, one surface.</h1>
         <p class="hero__lede">
-          Resolve tokens, browse and edit SDUI screens, and push assets without
-          leaving the tab or touching the admin console.
+          Browse and edit SDUI screens, build earnings widgets, and push assets
+          without leaving the tab or touching the admin console.
         </p>
       </div>
       <div class="tool-grid" id="indexList"></div>
-    </section>
-
-    <!-- ══ Token Lookup ═════════════════════════════════════════════════ -->
-    <section class="panel" id="panel-token-lookup">
-      <header class="panel__head">
-        <span class="panel__eyebrow">Tokens</span>
-        <h1 class="panel__title">Token Lookup</h1>
-        <p class="panel__desc">
-          Resolve a single contract address to its internal token ID and metadata.
-        </p>
-      </header>
-
-      <form class="card" id="lookupForm" novalidate>
-        <div class="field">
-          <label for="addressInput">Contract address</label>
-          <input type="text" id="addressInput" placeholder="0x…"
-                 autocomplete="off" autocorrect="off" autocapitalize="off"
-                 spellcheck="false" />
-          <div class="field__hint">Any chain. Press Enter to resolve.</div>
-        </div>
-        <div class="card__actions">
-          <button type="submit" class="btn" id="lookupBtn">Look up</button>
-        </div>
-      </form>
-
-      <div class="results" id="lookupResults" aria-live="polite"></div>
-    </section>
-
-    <!-- ══ Bulk Lookup ══════════════════════════════════════════════════ -->
-    <section class="panel" id="panel-bulk">
-      <header class="panel__head">
-        <span class="panel__eyebrow">Tokens</span>
-        <h1 class="panel__title">Bulk Lookup</h1>
-        <p class="panel__desc">
-          Resolve up to 200 addresses in one pass and export the results as CSV or JSON.
-        </p>
-      </header>
-
-      <form class="card" id="bulkForm" novalidate>
-        <div class="field">
-          <label for="bulkAddresses">Addresses</label>
-          <textarea id="bulkAddresses" rows="8"
-                    placeholder="One address per line, or comma separated…"
-                    autocomplete="off" spellcheck="false"></textarea>
-          <div class="field__hint">
-            Separated by newlines, spaces, or commas. Duplicates are dropped.
-            <kbd>⌘</kbd><kbd>↵</kbd> to run.
-          </div>
-        </div>
-        <div class="card__actions">
-          <span class="count" id="bulkCount">0 addresses detected</span>
-          <span class="spacer"></span>
-          <label class="btn btn--outline btn--file">
-            Load from file
-            <input type="file" id="bulkFile" accept=".txt,.csv,text/plain,text/csv" />
-          </label>
-          <button type="button" class="btn btn--ghost" id="bulkClear">Clear</button>
-          <button type="submit" class="btn" id="bulkRunBtn">Look up all</button>
-        </div>
-      </form>
-
-      <div class="results" id="bulkResults" aria-live="polite"></div>
     </section>
 
     <!-- ══ SDUI Screens ═════════════════════════════════════════════════ -->
@@ -282,6 +212,7 @@
         <h1 class="panel__title">Create Widgets</h1>
         <p class="panel__desc">
           Bulk-create earnings bottomsheet widgets from a table, a CSV, or a Google Sheet.
+          The trade deeplink is filled from the ticker.
         </p>
       </header>
 
@@ -297,7 +228,8 @@
         </div>
         <div class="field__hint">
           Expected headers: Ticker, Logo, Event Time, Event Type, Bottomsheet. Importing
-          replaces the table below.
+          replaces the table below. Deeplink:
+          <code>dcxgo://go.coindcx.com/usperps?market=xyz:{TICKER}&amp;tab=trade&amp;side=long</code>.
         </div>
       </div>
 

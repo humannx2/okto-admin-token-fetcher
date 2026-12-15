@@ -581,26 +581,26 @@ def _prepare_widget_rows(rows):
         if not values["ticker"]:
             return None, f"Row {i + 1}: ticker is required."
 
-        market_name = values["ticker"].upper()
-        values["ticker"] = market_name
-        values["buttonDeeplink"] = WIDGET_DEEPLINK_TEMPLATE.format(market_name=market_name)
-        widget_name = f"{WIDGET_NAME_PREFIX}{market_name}"
+        market_ticker = values["ticker"].upper()
+        values["ticker"] = market_ticker
+        values["buttonDeeplink"] = WIDGET_DEEPLINK_TEMPLATE.format(market_ticker=market_ticker)
+        widget_name = f"{WIDGET_NAME_PREFIX}{market_ticker}"
 
-        if market_name in seen:
-            return None, f"Duplicate ticker '{market_name}' — each widget name must be unique."
-        seen.add(market_name)
+        if market_ticker in seen:
+            return None, f"Duplicate ticker '{market_ticker}' — each widget name must be unique."
+        seen.add(market_ticker)
 
         if not values["eventTime"]:
-            return None, f"Row {i + 1} ({market_name}): eventTime is required."
+            return None, f"Row {i + 1} ({market_ticker}): eventTime is required."
         if not WIDGET_EVENT_TIME_RE.match(values["eventTime"]):
             return None, (
-                f"Row {i + 1} ({market_name}): eventTime must look like "
+                f"Row {i + 1} ({market_ticker}): eventTime must look like "
                 f"'22 May, 2:30AM' (got '{values['eventTime']}')."
             )
 
         for key in ("imageUrl", "eventType", "bodyImageUrl"):
             if not values[key]:
-                return None, f"Row {i + 1} ({market_name}): {key} is required."
+                return None, f"Row {i + 1} ({market_ticker}): {key} is required."
 
         config = _build_widget_config(values)
         prepared.append({
