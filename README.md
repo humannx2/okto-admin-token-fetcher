@@ -10,9 +10,15 @@ image bucket and returns the hosted URLs.
 It also ships an **Alpha** tab that browses the admin's Server-Driven UI
 (SDUI): it lists labelled SDUI screens, resolves each screen's slots and the
 widget tagged to every slot, renders the widget's `config` JSON, previews the
-widget images (including `@{theme}` light/dark variants) in a new tab, and lets
-you edit a widget's `preview_url`s, navigation deeplinks, and image
-`width`/`height` and save them back to the live widget record.
+widget images (including `@{theme}` light/dark variants), and lets you edit a
+widget's `preview_url`s, navigation deeplinks, and image `width`/`height` and
+save them back to the live widget record.
+
+A sibling **Carousels** tab pins the homepage carousel widgets themselves
+(HomePage Cards, On the Radar, Top Story, Whale Trades header + body) so
+operators can edit cards — add/duplicate/discard placements, set
+`preview_url`, optionally override size or route — without walking the
+screen → slots tree.
 
 The Okto admin UI itself is an [AdminJS](https://adminjs.co/) app sitting at
 `https://okto-admin.okto.tech`. There is no public, documented JSON API; this
@@ -38,6 +44,7 @@ made on that user's behalf.
 - [Token enrichment (DEX Screener logo, deeplink, image copy)](#token-enrichment-dex-screener-logo-deeplink-image-copy)
 - [Banner generator](#banner-generator)
 - [Alpha SDUI browser and editor](#alpha-sdui-browser-and-editor)
+- [Carousels browser and editor](#carousels-browser-and-editor)
 - [Publishing HP / On the Radar cards](#publishing-hp--on-the-radar-cards)
 - [HTTP API reference](#http-api-reference)
 - [Frontend module map](#frontend-module-map)
@@ -102,8 +109,9 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 │   ├── token_lookup.py          # lookup_single_token + record normaliser
 │   ├── banner.py                # render_banner_png pipeline (Pillow composite + headline draw)
 │   ├── image_upload.py          # upload_single_image + parallel light/dark fan-out
-│   └── sdui.py                  # get_screen_detail, preview/editable extraction,
-│                                #   update_widget, bulk_create_screens
+│   └── sdui.py                  # get_screen_detail, get_widget_detail,
+│                                #   update_widget, mutate_widget_card,
+│                                #   bulk create screens/widgets, earnings list
 ├── routes/                      # Flask blueprints, one per concern
 │   ├── __init__.py              # register_blueprints(app)
 │   ├── pages.py                 # GET /
@@ -111,13 +119,18 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 │   ├── proxy.py                 # GET /api/proxy-image
 │   ├── banner.py                # GET /api/render-banner
 │   ├── images.py                # POST /api/upload-token-image
-│   └── alpha.py                 # GET /api/alpha/screens, /api/alpha/create-options,
-│                                #   POST /api/alpha/screen-detail, /api/alpha/update-widget,
-│                                #   /api/alpha/create-screens
+│   ├── alpha.py                 # Alpha SDUI screens / create / earnings update
+│   └── homepage.py              # Carousels: list / detail / update / mutate-card
 ├── okto_token_lookup.py         # Standalone CLI variant (single lookup, no Flask)
 ├── requirements.txt             # flask, flask-cors, requests, Pillow
 ├── static/
-│   ├── index.html               # Single-file frontend (HTML + CSS + JS, ~3.3k lines)
+│   ├── index.html               # Shell markup + panel scaffolding
+│   ├── css/                     # Design tokens, base, components, panels, backdrop
+│   ├── js/                      # Modular ES modules (router, panels, shared UI)
+│   │   ├── main.js              # Boot: wire panels + router
+│   │   ├── routes.js            # Sidebar / index tool registry
+│   │   ├── panels/              # One module per tool (token-lookup, widget-browser, …)
+│   │   └── …                    # api, store, ui, shell, dom helpers
 │   └── banners/
 │       ├── light.png            # 1005x156 "Trending on DEX" template (light variant)
 │       └── dark.png             # 1005x156 "Trending on DEX" template (dark variant)
@@ -125,8 +138,8 @@ lookup from the shell using a hard-coded cookie at the top of the file.
 ```
 
 Everything else is incidental (`__pycache__`, `.git`, `.gitignore`). The
-frontend is intentionally one HTML file with embedded `<style>` and `<script>`
-to keep the dev loop trivial — no build step, no bundler, just refresh.
+frontend is vanilla ES modules loaded from `static/index.html` — no build
+step, no bundler, just refresh.
 
 Dependency direction is strictly `routes -> services -> clients -> http_utils -> config`.
 Services never import routes; clients never import services; this is what keeps
@@ -158,13 +171,13 @@ Out-of-scope by design:
   survives refreshes).
 - No background jobs. Every request is synchronous and bounded by request
   timeouts.
-- No write actions on token records. Three write surfaces exist, none of
-  which mutates a token or network record: the Image Upload flow (pushes
-  assets to the admin's image bucket), the Alpha tab's widget editor
-  (updates `preview_url`/deeplink/`width`/`height` inside an SDUI widget's
-  `config` via the AdminJS `engagement-service-widgets` edit endpoint), and
-  the Alpha tab's bulk screen creator (creates SDUI screen records via the
-  `engagement-service-screens` create endpoint).
+- No write actions on token records. Write surfaces that exist today none of
+  which mutate a token or network record: the Image Upload flow (pushes
+  assets to the admin's image bucket), the Alpha / Carousels widget editors
+  (update `preview_url` / deeplink / `width` / `height` inside an SDUI
+  widget's `config`, and duplicate/discard carousel cards, via the AdminJS
+  `engagement-service-widgets` edit endpoint), and the Alpha tab's bulk
+  screen / widget creators (create SDUI records via AdminJS `actions/new`).
 
 ---
 
@@ -197,21 +210,15 @@ flowchart LR
 
 Three logical layers:
 
-- **Presentation** — `static/index.html`. A single-page app with a sidebar
-  (cookie input, navigation, recent lookups) and panels: Token Lookup,
-  Bulk Operations, Image Upload, Alpha (SDUI), Export (placeholder). UI state
-  is in-memory except Recent Lookups, which is mirrored to `localStorage`.
+- **Presentation** — `static/index.html` + `static/js/` + `static/css/`. A
+  modular SPA with a sidebar (cookie input, grouped navigation, recent
+  lookups) and tool panels: Token Lookup, Bulk Lookup, Alpha SDUI Screens /
+  Create / Earnings Update, **Carousels**, Image Upload. UI state is
+  in-memory except Recent Lookups, which is mirrored to `localStorage`.
 - **BFF / adapter** — the Flask package (`app.py` factory + `routes/`
-  blueprints + `services/` + `clients/`). Exposes eleven endpoints today:
-  - Read: `GET /` (`routes/pages.py`),
-    `GET /api/proxy-image` (`routes/proxy.py`),
-    `GET /api/render-banner` (`routes/banner.py`),
-    `GET /api/alpha/screens`, `GET /api/alpha/create-options`
-    (`routes/alpha.py`)
-  - Write / POST: `POST /api/lookup-token`, `POST /api/bulk-lookup-tokens`
-    (`routes/tokens.py`), `POST /api/upload-token-image` (`routes/images.py`),
-    `POST /api/alpha/screen-detail`, `POST /api/alpha/update-widget`,
-    `POST /api/alpha/create-screens` (`routes/alpha.py`)
+  blueprints + `services/` + `clients/`). Exposes token, image, banner,
+  Alpha, and Carousels (`routes/homepage.py`) endpoints — see
+  [HTTP API reference](#http-api-reference).
 - **Upstream** — two external surfaces:
   - `https://okto-admin.okto.tech` — list (token search),
     getLogsForRecord (state-from-audit-log), v1/auth/csrf-token (CSRF
@@ -1004,6 +1011,64 @@ red `fail` with the upstream message), and a summary line reports
 
 ---
 
+## Carousels browser and editor
+
+The **Carousels** tab (`#panel-homepage`, nav group **SDUI · Carousels**) is
+the same preview-URL / deeplink / dimension edit flow as Alpha Screens, but
+pinned **directly to widget records** — no screen → slots join. Operators
+open a labelled carousel, edit its cards, and save back to the live
+`engagement-service-widgets` record.
+
+Shared UI lives in `static/js/panels/widget-edit.js` (used by both Alpha and
+Carousels). Each card groups `preview_url` + optional `width`/`height` +
+`on_tap` route. Empty inputs mean **keep the current value** (Top Story and
+similar cards often ship with an empty route; leave it blank unless you want
+a deeplink).
+
+### Curated widgets
+
+Pinned in `config.HOMEPAGE_WIDGETS` (extend here without touching
+routes/services):
+
+```python
+HOMEPAGE_WIDGETS = [
+    {"label": "HomePage Cards",      "widget_id": "48762b08-edf6-4ed1-8d63-973c7c859a94"},
+    {"label": "On the Radar",        "widget_id": "817c7384-1872-4497-8eec-4aeeb3b4594a"},
+    {"label": "Top Story",           "widget_id": "995a96c6-d61c-4619-9b6e-9d87b07e5dee"},
+    {"label": "Whale Trades Header", "widget_id": "efd03dee-31ae-4275-abdb-4fa738f5d67c"},
+    {"label": "Whale Trades Body",   "widget_id": "a0aae8de-048d-4a19-9f5a-ba32cbe1f18a"},
+]
+```
+
+| Label | Upstream widget | Notes |
+|-------|-----------------|-------|
+| HomePage Cards | `hp_us_earnings_carousel` | Horizontal earnings cards |
+| On the Radar | `on_the_radar_carousel` | Radar banner cards + trade deeplinks |
+| Top Story | `top_story_carousel` | News cards; route defaults empty; `banner_position` analytics |
+| Whale Trades Header | `new_whale_header` | Single header banner (`335×40`) |
+| Whale Trades Body | `whale_trade_carousel` | Whale trade cards + deeplinks |
+
+### Card actions
+
+- **Save changes** — primary CTA; POSTs non-empty edits to
+  `/api/homepage/update-widget` (same `update_widget` service as Alpha).
+- **Duplicate / Discard** — `/api/homepage/mutate-card` clones or removes one
+  list entry under `children[]`. After mutate, `_renumber_banner_positions`
+  rewrites any `banner_position` analytics on sibling cards so Top Story /
+  Whale Trades stay 1-based and in order.
+- **Preview images** — same themed light/dark preview dialog as Alpha.
+
+### Backend surface (`routes/homepage.py`)
+
+| Method | Path | Role |
+|--------|------|------|
+| `GET` | `/api/homepage/widgets` | Static list from `HOMEPAGE_WIDGETS` (no cookie) |
+| `POST` | `/api/homepage/widget-detail` | Resolve one widget via AdminJS edit GET |
+| `POST` | `/api/homepage/update-widget` | Path-scoped `config` edits |
+| `POST` | `/api/homepage/mutate-card` | `duplicate` or `discard` one card |
+
+---
+
 ## Publishing HP / On the Radar cards
 
 `publish_cards.py` (plus the `publish/` package) replaces an existing card in
@@ -1387,6 +1452,75 @@ names, invalid/empty `config`, missing tenant, or over the cap), `502` (CSRF
 bootstrap failed). Individual upstream failures are **not** HTTP errors — they
 surface as `ok: false` rows.
 
+### `GET /api/homepage/widgets`
+
+Return the curated carousel widgets the Carousels tab pins (from
+`config.HOMEPAGE_WIDGETS`). No cookie required.
+
+200 OK:
+```json
+{
+  "widgets": [
+    { "label": "HomePage Cards", "widget_id": "48762b08-…" },
+    { "label": "On the Radar", "widget_id": "817c7384-…" },
+    { "label": "Top Story", "widget_id": "995a96c6-…" },
+    { "label": "Whale Trades Header", "widget_id": "efd03dee-…" },
+    { "label": "Whale Trades Body", "widget_id": "a0aae8de-…" }
+  ]
+}
+```
+
+### `POST /api/homepage/widget-detail`
+
+Fetch one widget record and normalise it for the Carousels editor
+(`config`, `preview_images`, `editables`). Same shape as a widget nested
+under Alpha screen-detail.
+
+Request:
+```json
+{ "widget_id": "995a96c6-…", "session_cookie": "s%3A..." }
+```
+
+Errors: `400` (missing fields), `401` / `502` as for other AdminJS reads.
+
+### `POST /api/homepage/update-widget`
+
+Same contract as [`POST /api/alpha/update-widget`](#post-apialphaupdate-widget)
+— path-scoped edits to `preview_url` / route / `width` / `height`. Empty
+values are dropped (keep existing).
+
+### `POST /api/homepage/mutate-card`
+
+Duplicate or discard one card component inside a carousel widget's `config`.
+
+Request:
+```json
+{
+  "widget_id": "995a96c6-…",
+  "session_cookie": "s%3A...",
+  "action": "duplicate",
+  "component_path": ["children", 0]
+}
+```
+
+`action` is `"duplicate"` (deep-copy insert after the source) or
+`"discard"` (remove that list entry). `component_path` must end at a list
+index. After a successful mutate, any `banner_position` analytics on sibling
+cards are renumbered to match list order.
+
+200 OK:
+```json
+{
+  "widget_id": "…",
+  "action": "duplicate",
+  "component_path": ["children", 0],
+  "index": 0
+}
+```
+
+Errors: `400` (bad args), `409` (path not a mutable list entry), `422`
+(AdminJS rejected the save), `502` (CSRF / upstream).
+
 ### `GET /`
 
 Serves `static/index.html`.
@@ -1395,46 +1529,29 @@ Serves `static/index.html`.
 
 ## Frontend module map
 
-`static/index.html` is a single document but is conceptually split into:
+The SPA is split across `static/index.html` (markup), `static/css/` (tokens +
+components + panels), and `static/js/` ES modules:
 
-| Section | Purpose | Approx. location |
-|--------|--------|-----------------|
-| `<style>` design tokens | CSS variables for the Cosmos-inspired cream/brick/sage palette + Instrument Serif / Inter / JetBrains Mono font stack | top |
-| Sidebar | Cookie input + auto-collapsing `cookie-pill` + nav (Token Lookup `v2.1`) + Recent Lookups | `<aside>` block |
-| Token Lookup panel | Single-address form, token card with avatar / deeplink / Generate banners CTA | `#panel-token-lookup` |
-| Bulk Operations panel | Textarea, file picker, results table, CSV/JSON download | `#panel-bulk` |
-| Image Upload panel | Base-name input, light + dark drop zones (side-by-side), results rows with Copy + Open | `#panel-image-upload` |
-| Alpha panel | Collapsible bulk screen creator, labelled SDUI screen list (tap-to-copy `screen_id`), refresh button, per-slot widget tree with config JSON, Preview-images button, per-widget preview_url / deeplink / width-height edit boxes | `#panel-alpha` |
-| Export panel | Placeholder | `#panel-export` |
-| `<script>` Cookie wiring | `cookieInput`, `isCookieValid`, `collapseCookie`, `expandCookie`, `updateCookieStatus` | top of script |
-| `<script>` Navigation | `switchPanel(name, el)` (accepts element to avoid `event.currentTarget`) | mid script |
-| `<script>` Single lookup | `doLookup`, `renderResults`, `addHistory`, `renderHistory` | mid script |
-| `<script>` Token enrichment | `DEXSCREENER_LOGO_CACHE`, `fetchTokenLogo`, `blobToPng`, `copyImageToClipboard`, `flashAvatarFeedback` | mid script |
-| `<script>` Banner generator | `generateBanners`, `copyBannerToClipboard`, `downloadBannerPng`, `BANNER_DOWNLOAD_SVG` | mid script |
-| `<script>` Bulk lookup | `doBulkLookup`, `parseBulkAddresses`, `renderBulkResults`, file upload | bottom |
-| `<script>` Exports | `downloadBulkCsv`, `downloadBulkJson`, `downloadBlob`, `csvEscape` | bottom |
-| `<script>` Image upload | `validateImgBaseName`, `setImgFile`, `renderDropZone`, `wireDropZone`, `doImageUpload`, `renderImageResults` | bottom |
-| `<script>` Alpha (SDUI) | `loadAlphaScreens`, `renderAlphaScreens`, `selectAlphaScreen`, `renderAlphaDetail`, `collectAlphaPreviewImages`, `openAlphaImagePreview`, `renderAlphaEdit`, `saveAlphaWidget`, `refreshAlpha` | bottom |
-| `<script>` Alpha screen creator | `loadAlphaCreateOptions`, `parseAlphaNames`, `updateAlphaCreateCount`, `doAlphaCreateScreens`, `renderAlphaCreateResults` | bottom |
+| Module | Purpose |
+|--------|---------|
+| `js/main.js` | Boot: init panels, router, cookie store |
+| `js/routes.js` | Tool registry (sidebar groups + index cards) |
+| `js/router.js` / `js/shell.js` | Hash routing, chrome, dialogs |
+| `js/panels/widget-browser.js` | Shared list/detail browser for Alpha Screens + Carousels |
+| `js/panels/widget-edit.js` | Card editor: preview_url / dims / route, Save, Duplicate, Discard |
+| `js/panels/token-lookup.js`, `bulk.js`, `image-upload.js`, … | Per-tool panels |
+| `js/api.js`, `store.js`, `ui.js`, `dom.js` | Shared fetch, cookie state, toasts, escaping |
 
 Conventions worth noting:
 
 - All user-controlled strings interpolated into HTML go through `escapeHtml` /
-  `escapeAttr`. The two helpers are intentionally tiny and side-effect free.
-- **No `onclick=` attributes anywhere.** Every copy button carries the value
-  on a `data-copy` attribute and a single delegated `document` listener
-  reads it back. Earlier code had `onclick="copyText('${value}')"`, which
-  silently broke whenever `value` contained a quote — even with HTML
-  escaping, since `&#39;` decodes back to `'` before the JS parser sees it.
-- The Recent Lookups history dedupes by address and surfaces the resolved
-  `name` (with `SYMBOL · short-address` as the muted subtitle) instead of
-  just the truncated address. Click re-runs the lookup.
-- The session cookie textarea auto-collapses into a compact "Cookie set —
-  Edit / Clear" pill once a plausible value is pasted (length > 20). The
-  raw value never appears in the DOM once collapsed.
-- The bulk table flattens addresses-with-multiple-tokens into one row per
-  token, and renders failed addresses as a single row with the upstream
-  error pill.
+  `escapeAttr`.
+- **No `onclick=` attributes.** Copy buttons use `data-copy` + a delegated
+  listener.
+- Recent Lookups dedupe by address and re-run on click.
+- The session cookie textarea collapses into a compact pill once pasted.
+- Carousel / Alpha save: empty inputs mean keep; Save is a primary CTA in
+  `.edit__actions`.
 
 ---
 
@@ -1448,10 +1565,11 @@ All knobs live in [config.py](config.py):
 | `SDUI_PAGE` | `SDUIPage` | AdminJS page name backing the SDUI reads (`get-screen-slots`, `get-all-widgets`) |
 | `WIDGETS_RESOURCE` | `engagement-service-widgets` | AdminJS resource id whose `/edit` action persists widget-config changes |
 | `SCREENS_RESOURCE` | `engagement-service-screens` | AdminJS resource id whose `actions/new` creates SDUI screens |
-| `SDUI_THEME_MAP` | `{ light: light_okto, dark: dark_okto }` | `@{theme}` → asset-folder expansion for themed preview images |
+| `SDUI_THEME_MAP` | `{ light: light_defi_sdk_dcx, dark: dark_defi_sdk_dcx }` | `@{theme}` → asset-folder expansion for themed preview images |
 | `SDUI_THEME_TOKEN` | `@{theme}` | The placeholder token expanded by `SDUI_THEME_MAP` |
-| `ALPHA_SCREENS` | `[{Header, ...}, {Body, ...}]` | Labelled SDUI screens the Alpha tab pins (extend without touching routes/services) |
-| `SCREEN_TENANTS` | `[{OKTO, ...}, {COINDCX, ...}]` | Tenants the bulk screen creator offers as the `tenantId` dropdown (first = default) |
+| `ALPHA_SCREENS` | `[{Header, …}, {Body, …}]` | Labelled SDUI screens the Alpha tab pins |
+| `HOMEPAGE_WIDGETS` | HomePage Cards, On the Radar, Top Story, Whale Trades Header/Body | Labelled widgets the Carousels tab pins |
+| `SCREEN_TENANTS` | `[{COINDCX, …}, {OKTO, …}]` | Tenants the bulk screen creator offers |
 | `DEFAULT_SCREEN_STATUS` | `enable` | `status` value stamped on freshly-created screens |
 | `MAX_SCREEN_CREATE` | `100` | Hard cap on screens per bulk-create request |
 | `SCREEN_CREATE_WORKERS` | `5` | Concurrent upstream creates during the bulk-create fan-out |
@@ -1466,12 +1584,12 @@ All knobs live in [config.py](config.py):
 | `BANNER_PATHS` | `{ light, dark }` | Paths to the 1005x156 RGBA banner templates |
 | `BANNER_OUTPUT_SIZE` | `(1005, 156)` | Asserted output canvas size; renderer 500s on drift |
 | `BANNER_LOGO_RECT` | `(24, 24, 108, 108)` | `(x, y, w, h)` where the circular-masked token logo is composited |
-| `BANNER_HEADLINE_RECT` | `(163, 35, 660, 71)` | Erase rect for the baked-in `"FARTCOIN: Trending on DEX"` headline |
+| `BANNER_HEADLINE_RECT` | `(160, 35, 660, 77)` | Erase rect for the baked-in headline |
 | `BANNER_HEADLINE_ORIGIN` | `(165, 38)` | Top-left where `"<TICKER>: <COPY>"` is drawn |
 | `BANNER_HEADLINE_SUFFIX` | `"Trending on DEX"` | Default green suffix when no `copy` param is provided |
 | `BANNER_HEADLINE_CHAR_BUDGET` | `28` | Total headline char budget; copy max = budget − len(ticker) |
 | `BANNER_HEADLINE_MAX_PT` / `MIN_PT` | `32` / `18` | Font-size auto-shrink bounds for the headline |
-| `BANNER_HEADLINE_FONT_CANDIDATES` | macOS Arial Bold, Helvetica, DejaVu Sans Bold, Windows Arial Bold | First candidate that opens wins; pixelated PIL default on miss |
+| `BANNER_HEADLINE_FONT_CANDIDATES` | macOS Arial Bold, Helvetica, DejaVu Sans Bold, Windows Arial Bold | First candidate that opens wins |
 
 There is no `.env`. The session cookie is supplied per-request from the
 frontend; the server is stateless w.r.t. the user.
@@ -1503,9 +1621,8 @@ disabling `debug=True`.
 - **No tests yet.** The end-to-end behavior was validated by curling the
   live admin API; there are no unit tests for the regex or normalization
   layer.
-- **Frontend is one file.** Intentional for hackability, but it does mean
-  large refactors mean editing one large HTML file rather than separate JS
-  modules.
+- **Frontend is modular ES modules, still no bundler.** Refresh to pick up
+  changes; keep paths relative under `static/js/`.
 - **Image upload is PNG-only and capped at 5 MB per file.** No client- or
   server-side conversion / resizing; oversized or non-PNG files are
   rejected. The pair is sent two-wide; there's no batch endpoint for more
@@ -1513,27 +1630,21 @@ disabling `debug=True`.
 - **Image upload overwrites on filename collision.** Two uploads with the
   same `base_name` resolve to the same hosted URL — the second one wins
   silently, same as the manual admin UI.
-- **CSRF bootstrap is fetched on every upload request.** Cheap (one extra
-  GET) but not cached. If you upload many pairs in quick succession, every
-  request still does one CSRF round-trip first.
+- **CSRF bootstrap is fetched on every upload / widget-save request.** Cheap
+  (one extra GET) but not cached.
 - **Banner renders are not memoised.** The endpoint deliberately serves
   `Cache-Control: no-store` so coord / template / copy iteration always
-  shows the latest output. Generating the same banner twice (e.g. light
-  then dark) does two DEX Screener fetches; in practice the API and the
-  CDN are both behind aggressive caches so this is ~50 ms per render.
+  shows the latest output.
 - **Banner ticker length cap.** The headline character budget is shared
-  between the ticker and the copy override (28 chars total). Tickers
-  longer than 16 chars are truncated server-side. Tickers around the cap
-  trigger the font auto-shrink (down to `BANNER_HEADLINE_MIN_PT = 18`),
-  and the copy override budget becomes `max(0, 28 − len(ticker))`.
+  between the ticker and the copy override (28 chars total).
 - **No DEX Screener logo, no banner.** Tokens missing from DEX Screener's
-  index produce a 404 from `/api/render-banner` and the frontend silently
-  hides the banner tile (or shows a "no DEX Screener logo for this token"
-  message on the Generate button).
+  index produce a 404 from `/api/render-banner`.
 - **Banner templates are pre-built PNGs, not code-generated.** Updating
-  the iPhone illustration or "Trade" button means dropping a new
-  `static/banners/{light,dark}.png` into the repo and (if the coin or
-  headline moved) re-tuning `BANNER_LOGO_RECT` and `BANNER_HEADLINE_RECT`.
+  the artwork means dropping new `static/banners/{light,dark}.png` files
+  and re-tuning rect constants if layout drifts.
+- **Carousel Duplicate copies the source card.** Width/height/route come
+  along unless you edit them after; Top Story routes typically stay empty.
+  `banner_position` is renumbered automatically after duplicate/discard.
 
 ---
 
@@ -1541,17 +1652,17 @@ disabling `debug=True`.
 
 Common follow-ups, with the right surfaces to touch:
 
+- **Add another carousel to the Carousels tab.** Append
+  `{ "label", "widget_id" }` to `config.HOMEPAGE_WIDGETS` — no route or
+  frontend changes required.
 - **Resolve `address -> token` from a cached token list.** Add a one-shot
   warm-cache load against `actions/list?perPage=500` as a new function in
   `clients/okto.py`, then have `services/token_lookup.lookup_single_token`
-  consult the cache before hitting the upstream. Make the cache TTL'd
-  (e.g. 60s) and shared across the process.
+  consult the cache before hitting the upstream.
 - **Per-address state in bulk mode could be optional.** Add a
   `include_state: bool` field to the bulk request (`routes/tokens.py`)
   and skip the `clients/okto.fetch_token_state` call when false to halve
   upstream traffic.
-- **Real export panel.** The `#panel-export` placeholder can host saved
-  bulk results, a sticky cookie test, or last-run replay.
 - **Auth UX.** Surface a clear "session expired" toast and pre-fill the
   cookie field with the last good value (in-memory only).
 - **Tests.** A `tests/test_state_extraction.py` covering
@@ -1579,50 +1690,20 @@ Common follow-ups, with the right surfaces to touch:
   machine. Do **not** flip this back to `0.0.0.0` or reverse-proxy without
   also disabling `debug`.
 - **No `onclick=` interpolation, no `innerHTML` of upstream strings.**
-  Every upstream-controlled string (`name`, `symbol`, `address`,
-  `token_id`, `network_*`, copy override, etc.) is run through
-  `escapeHtml` / `escapeAttr` before being inserted, and every copy
-  button uses a `data-copy` attribute with a single delegated `document`
-  listener instead of `onclick="copyText('${value}')"`. This closes the
-  earlier XSS surface where a token field containing a quote could break
-  out of the JS string literal.
-- **SSRF guards on `/api/proxy-image`.** The endpoint exists only so the
-  browser can read DEX Screener image bytes for the click-to-copy avatar
-  flow. It rejects everything that isn't:
-  - `http://` or `https://`
-  - hostname in `PROXY_IMAGE_HOSTS` (currently DEX Screener CDNs)
-  - body ≤ `PROXY_IMAGE_MAX_BYTES` (5 MB)
-  - `Content-Type: image/*`
-
-  `verify=False` is set on the upstream `requests.get` (and on the DEX
-  Screener calls inside the banner renderer) to keep things working
-  through corp SSL-intercepting proxies. Acceptable because the host
-  allowlist makes redirects to attacker-controlled servers impossible
-  and the response is only re-emitted as image bytes — never executed.
-  Re-enable strict verification by exporting `REQUESTS_CA_BUNDLE`
-  pointing at the corp root CA and flipping `verify=True` if you ever
-  ship this to a less hostile network.
-- **CORS.** `flask_cors.CORS(app)` is permissive (default allow-all)
-  because this tool is intended for `localhost` use. Lock it down if you
-  ever reverse-proxy this onto a real domain.
-- **Limited write surface upstream.** Three of the eleven endpoints write to
-  Okto. `/api/upload-token-image` pushes files into the admin's image bucket
-  (`images.okto.tech`); the worst it can do is overwrite a previously
-  uploaded image at the same `<base>.png` path under the hardcoded
-  `app_images/<theme>_defi_sdk_dcx` prefixes. `/api/alpha/update-widget`
-  writes to a single AdminJS `engagement-service-widgets` record — it
-  re-fetches the live record, mutates only the JSON paths named in the
-  request (`preview_url` / deeplink route / `width` / `height`) inside the
-  `config` blob, and posts the record back; blank inputs are dropped so an
-  accidental empty save is a no-op (`400`). `/api/alpha/create-screens`
-  creates new `engagement-service-screens` records (name + shared config +
-  tenant); it is capped at `MAX_SCREEN_CREATE` (100) per request, validates
-  the config as JSON before any write, and — because the resource exposes no
-  delete action — created screens persist (retire one by editing its
-  `status`). None of the three writes touch any token, network, or user
-  record, or mutate on-chain state. `/api/proxy-image` and
-  `/api/render-banner` fetch from DEX Screener but don't carry any auth
-  context.
+  Every upstream-controlled string is run through `escapeHtml` /
+  `escapeAttr` before being inserted, and every copy button uses a
+  `data-copy` attribute with a single delegated `document` listener.
+- **SSRF guards on `/api/proxy-image`.** Host allowlist + scheme check +
+  body size + `Content-Type: image/*`. See earlier notes in this README.
+- **CORS.** `flask_cors.CORS(app)` is permissive because this tool is
+  intended for `localhost` use. Lock it down if you ever reverse-proxy
+  onto a real domain.
+- **Limited write surface upstream.** Image upload, Alpha/Carousels widget
+  edit + card mutate, and Alpha bulk create (screens/widgets) write to Okto.
+  Widget saves re-fetch the live record and mutate only named JSON paths
+  inside `config`; blank inputs are dropped. Card mutate only clones or
+  removes one list entry. None of these writes touch token, network, or
+  user records, or mutate on-chain state.
 - **CSRF token handling.** The Okto admin requires `x-csrf-token` for
   state-changing requests. The BFF fetches it server-side via
   `/api/v1/auth/csrf-token` using the operator's session cookie; the token
