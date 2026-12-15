@@ -23,3 +23,13 @@ class Card:
     address: Optional[str] = None
     network: Optional[str] = None
     deeplink: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CarouselCard:
+    """One card as the Carousels tab shows it: its image editable and its routes."""
+
+    position: int
+    component_path: tuple
+    preview: Optional[dict]
+    routes: tuple = ()
