@@ -216,3 +216,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# publish_cards.py backups and per-run card manifests (local only)
+backups/
+cards/
+.okto_cookie

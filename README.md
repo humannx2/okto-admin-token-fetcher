@@ -38,6 +38,7 @@ made on that user's behalf.
 - [Token enrichment (DEX Screener logo, deeplink, image copy)](#token-enrichment-dex-screener-logo-deeplink-image-copy)
 - [Banner generator](#banner-generator)
 - [Alpha SDUI browser and editor](#alpha-sdui-browser-and-editor)
+- [Publishing HP / On the Radar cards](#publishing-hp--on-the-radar-cards)
 - [HTTP API reference](#http-api-reference)
 - [Frontend module map](#frontend-module-map)
 - [Configuration](#configuration)
@@ -1000,6 +1001,70 @@ red `fail` with the upstream message), and a summary line reports
 > **Note:** the `engagement-service-screens` resource exposes only `show` and
 > `edit` record actions — there is **no delete**. Created screens persist;
 > the only way to retire one is to `edit` its `status` to a disabled value.
+
+---
+
+## Publishing HP / On the Radar cards
+
+`publish_cards.py` (plus the `publish/` package) replaces an existing card in
+the **HomePage Cards** or **On the Radar** carousel with a new light/dark image
+pair and a token deeplink, in one command. Claude Code drives it through the
+`/publish-cards` slash command (`.claude/commands/publish-cards.md`).
+
+It is a client of this tool, not of the Okto admin: it calls
+`/api/upload-token-image`, `/api/lookup-token`, `/api/homepage/widget-detail`
+and `/api/homepage/update-widget` on `http://127.0.0.1:5050`, so `app.py`
+must be running. The cookie is read on every run from `.okto_cookie` next to
+`publish_cards.py` (git-ignored; override the path with `OKTO_ADMIN_COOKIE_FILE`),
+else from the `OKTO_ADMIN_COOKIE` environment variable. It is never printed or
+stored elsewhere.
+
+```bash
+pbpaste > .okto_cookie && chmod 600 .okto_cookie         # okto-admin cookie value
+python3 publish_cards.py cards --carousel hp            # Card 1..N, as in the Carousels tab
+python3 publish_cards.py plan  --manifest cards/20261215/manifest.json
+python3 publish_cards.py apply --manifest cards/20261215/manifest.json
+python3 publish_cards.py restore --backup backups/<widget_id>/<time>.json
+```
+
+Manifest (`light`/`dark` relative to the manifest file):
+
+```json
+{"cards": [{"carousel": "hp", "position": 2,
+            "light": "bipolar_light.png", "dark": "bipolar_dark.png",
+            "symbol": "BIPOLAR", "address": "<contract address>"}]}
+```
+
+Use `"deeplink": "dcxgo://..."` instead of `address` for non-token cards, and
+add `"network"` when an address exists on more than one chain.
+
+For each card, `plan` (no writes) checks:
+- the light and dark PNGs match in size and keep the card's aspect ratio;
+- the position exists and has exactly one `on_tap` route;
+- the file name `<carousel>_<symbol>_<yyyymmdd>.png` isn't already hosted with
+  different bytes (identical bytes are reused; `--overwrite` replaces);
+- and it resolves the deeplink
+  `dcxgo://go.coindcx.com/defi_trade_buy_bs?target=web3&tokenId=<token_id>`.
+
+The new image link is `https://images.okto.tech/app_images/@{theme}/<name>.png`,
+which the app expands to the same `light_defi_sdk_dcx` / `dark_defi_sdk_dcx`
+folders the upload writes to.
+
+`plan` saves what it showed as `<manifest>.approved.json`. `apply` requires it,
+uses its date, and refuses any card whose carousel values, images, file name or
+new values differ from that preview. Then, per carousel, it re-reads the
+carousel, writes a backup under `backups/` (with `--overwrite`, also a copy of
+each hosted image it replaces), uploads, checks both theme images serve exactly
+the local files, saves every card of that carousel in **one** `update-widget`
+call, and verifies again. An expired cookie stops the run (exit 3); cards
+already uploaded are reported as `uploaded_not_wired`, and rerunning `apply`
+after refreshing the cookie is safe. `restore` puts back each card's old image
+link and deeplink if the card still shows what was published, and lists the
+cards it left alone.
+
+Exit codes: `0` ok, `1` some cards refused or failed (or no plan yet), `2` no cookie,
+`3` cookie expired, `4` other error (for example `app.py` not running).
+Tests: `pip install -r requirements-dev.txt && python -m pytest tests/publish`.
 
 ---
 
